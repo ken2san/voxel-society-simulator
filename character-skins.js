@@ -537,8 +537,14 @@ registerSkin({
         const MOSS    = t.accent;
         const CORE    = t.core;
         const density = t.density ?? 0.92;
-        const rndStone = () => STONE[Math.floor(Math.random() * STONE.length)];
-        const rndMoss  = () => MOSS [Math.floor(Math.random() * MOSS.length)];
+        const typeSeed = typeKey === 'magma' ? 11 : typeKey === 'ice' ? 23 : typeKey === 'ancient' ? 37 : 53;
+        const hash01 = (partId, x, y, z) => {
+            let h = Math.imul(x + 17, 374761393) ^ Math.imul(y + 31, 668265263) ^ Math.imul(z + 47, 2147483647) ^ Math.imul(typeSeed + partId * 7, 1274126177);
+            h = Math.imul(h ^ (h >>> 13), 1274126177);
+            return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+        };
+        const pickStone = (partId, x, y, z) => STONE[hash01(partId, x, y, z) < 0.68 ? 0 : 1];
+        const pickMoss  = (partId, x, y, z) => MOSS [hash01(partId + 9, x, y, z) < 0.60 ? 0 : 1];
 
         // ── HEAD-LOCAL ─────────────────────────────────────────────────────
         // Compact carved stone head (7×6×7 with chamfered corners) — pivot at face center
@@ -558,12 +564,12 @@ registerSkin({
                 continue;
             }
             const isTopCap = y === 2 && (
-                (typeKey === 'forest' && Math.random() > 0.25) ||
+                (typeKey === 'forest' && hash01(1, x, y, z) > 0.25) ||
                 (typeKey === 'ancient' && (Math.abs(x) === 2 || Math.abs(z) === 2)) ||
-                (typeKey === 'ice' && z <= 0 && Math.random() > 0.35)
+                (typeKey === 'ice' && z <= 0 && hash01(1, x, y, z) > 0.35)
             );
-            if (Math.random() >= density && Math.abs(x) === 3 && Math.abs(z) === 3) continue;
-            push(x, y, z, isTopCap ? rndMoss() : (y === -3 ? STONE[1] : rndStone()), 'head');
+            if (hash01(2, x, y, z) >= density && Math.abs(x) === 3 && Math.abs(z) === 3) continue;
+            push(x, y, z, isTopCap ? pickMoss(1, x, y, z) : (y === -3 ? STONE[1] : pickStone(1, x, y, z)), 'head');
         }
 
         // Per-type head silhouette crowns (read cleanly from top-down isometric angle)
@@ -619,7 +625,7 @@ registerSkin({
             }
             // Forest asymmetric moss shoulder mantle on left upper shoulder
             if (typeKey === 'forest' && x <= -1 && y >= 2) {
-                push(x, y, z, rndMoss(), 'body');
+                push(x, y, z, pickMoss(3, x, y, z), 'body');
                 continue;
             }
             // Ice bright frosted upper chest plate
@@ -627,7 +633,7 @@ registerSkin({
                 push(x, y, z, MOSS[0], 'body');
                 continue;
             }
-            push(x, y, z, y === -3 ? STONE[1] : rndStone(), 'body');
+            push(x, y, z, y === -3 ? STONE[1] : pickStone(3, x, y, z), 'body');
         }
 
         // Per-type shoulder / dorsal silhouette accents on torso
@@ -658,7 +664,7 @@ registerSkin({
         // ── PELVIS-LOCAL ────────────────────────────────────────────────────
         for (let x = -3; x <= 3; x++) for (let y = -1; y <= 1; y++) for (let z = -2; z <= 2; z++) {
             if (Math.abs(x) === 3 && Math.abs(z) === 2) continue;
-            push(x, y, z, y === 1 ? STONE[1] : rndStone(), 'pelvis');
+            push(x, y, z, y === 1 ? STONE[1] : pickStone(4, x, y, z), 'pelvis');
         }
 
         // ── ARMS-LOCAL ──────────────────────────────────────────────────────
@@ -669,8 +675,8 @@ registerSkin({
                 if (x*x + z*z > 2) continue;
                 const isCuff = y === -8 || y === -9;
                 const isShoulderAccent = y === 0 && (typeKey === 'ancient' || typeKey === 'forest');
-                push(x, y, z, isShoulderAccent ? MOSS[0] : (isCuff ? STONE[1] : rndStone()), 'armL');
-                push(x, y, z, (y === 0 && typeKey === 'ancient') ? MOSS[0] : (isCuff ? STONE[1] : rndStone()), 'armR');
+                push(x, y, z, isShoulderAccent ? MOSS[0] : (isCuff ? STONE[1] : pickStone(5, x, y, z)), 'armL');
+                push(x, y, z, (y === 0 && typeKey === 'ancient') ? MOSS[0] : (isCuff ? STONE[1] : pickStone(6, x, y, z)), 'armR');
             }
         }
 
@@ -678,8 +684,8 @@ registerSkin({
         for (let y = -1; y <= 1; y++) {
             for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) {
                 if (x*x + z*z > 2) continue;
-                push(x, y, z, rndStone(), 'legL');
-                push(x, y, z, rndStone(), 'legR');
+                push(x, y, z, pickStone(7, x, y, z), 'legL');
+                push(x, y, z, pickStone(8, x, y, z), 'legR');
             }
         }
 
@@ -687,18 +693,20 @@ registerSkin({
         for (let y = -1; y <= 1; y++) {
             for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) {
                 if (x*x + z*z > 2) continue;
-                const isMoss = y === -1 && Math.random() > 0.5;
-                push(x, y, z, isMoss ? rndMoss() : rndStone(), 'shinL');
-                push(x, y, z, isMoss ? rndMoss() : rndStone(), 'shinR');
+                const isMossL = y === -1 && hash01(10, x, y, z) > 0.5;
+                const isMossR = y === -1 && hash01(11, x, y, z) > 0.5;
+                push(x, y, z, isMossL ? pickMoss(10, x, y, z) : pickStone(10, x, y, z), 'shinL');
+                push(x, y, z, isMossR ? pickMoss(11, x, y, z) : pickStone(11, x, y, z), 'shinR');
             }
         }
 
         // ── FEET-LOCAL ───────────────────────────────────────────────────────
         // Wide flat stumps 3×1×3
         for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) {
-            const isMoss = Math.random() > 0.5;
-            push(x, 0, z, isMoss ? rndMoss() : rndStone(), 'footL');
-            push(x, 0, z, isMoss ? rndMoss() : rndStone(), 'footR');
+            const isMossL = hash01(12, x, 0, z) > 0.55;
+            const isMossR = hash01(13, x, 0, z) > 0.55;
+            push(x, 0, z, isMossL ? pickMoss(12, x, 0, z) : pickStone(12, x, 0, z), 'footL');
+            push(x, 0, z, isMossR ? pickMoss(13, x, 0, z) : pickStone(13, x, 0, z), 'footR');
         }
 
         // forearmL / forearmR intentionally omitted — merged into armL/armR above.
