@@ -415,11 +415,14 @@ registerSkin({
 // ── Golem type palettes (personality → visual type) ───────────────────────────
 // Trait mapping: bravery→MAGMA, resilience→ICE, diligence+resourcefulness→FOREST,
 //                curiosity+sociality→ANCIENT
+// Curated 2-tone stone + 2-tone accent palettes (lifted values for readability under
+// soft shadows + rim light, while halving VoxelCrowdRenderer InstancedMesh draw calls).
+const GOLEM_VISOR = 0x181c26;
 const GOLEM_TYPES = {
-    magma:   { stone: [0x221111, 0x1a0a0a, 0x331a1a, 0x3d1a10, 0x28100a], accent: [0xff4500, 0xff8c00, 0xcc3000], core: 0xff2200, density: 0.85 },
-    ice:     { stone: [0xe0f7fa, 0xb2ebf2, 0x81d4fa, 0xcfe8f5, 0xd4ecf7], accent: [0xffffff, 0xe1f5fe, 0x90caf9], core: 0x00ffff, density: 0.98 },
-    forest:  { stone: [0x4a4e53, 0x5a5e63, 0x3d4146, 0x6b7075, 0x2f3236], accent: [0x355e3b, 0x4a7c59, 0x2e4a2b], core: 0x00ffcc, density: 0.92 },
-    ancient: { stone: [0xf5f5f5, 0xe0e0e0, 0x9e9e9e, 0xd4d4d4, 0xb8b8b8], accent: [0xffd700, 0xdaa520, 0xf0b800], core: 0xfff000, density: 0.99 },
+    magma:   { stone: [0x5a484e, 0x45363b], accent: [0xf97316, 0xd9480f], core: 0xff6a2b, density: 0.90 },
+    ice:     { stone: [0xcceaf8, 0x95cde8], accent: [0xf0faff, 0x67bde8], core: 0x22eeff, density: 0.98 },
+    forest:  { stone: [0x757e88, 0x5c646d], accent: [0x4f8c54, 0x6ba85c], core: 0x34f5c5, density: 0.94 },
+    ancient: { stone: [0xe6e1d6, 0xc4bdb0], accent: [0xe6b42c, 0xc49218], core: 0xffe854, density: 0.99 },
 };
 
 function _deriveGolemType(traits) {
@@ -509,16 +512,16 @@ registerSkin({
     },
 
     typeVariants: ['magma', 'ice', 'forest', 'ancient'],
-    coreColors: new Set([0xff2200, 0x00ffff, 0x00ffcc, 0xfff000]),
+    coreColors: new Set([0xff6a2b, 0x22eeff, 0x34f5c5, 0xffe854]),
 
     im: {
         showHalo:      false,
         showWings:     false,
         showHairSides: false,
         showNose:      false,
-        pelvisColor:   0x3d4146,
-        pantsColor:    0x3d4146,
-        feetColor:     0x2f3236,
+        pelvisColor:   0x5c646d,
+        pantsColor:    0x5c646d,
+        feetColor:     0x4b525a,
     },
 
     voxelSize: 0.058,
@@ -541,11 +544,15 @@ registerSkin({
         // Sphere radius 4.2 centered at (0,0,0) — pivot = face center
         for (let x = -4; x <= 4; x++) for (let y = -4; y <= 4; y++) for (let z = -4; z <= 4; z++) {
             if (Math.sqrt(x*x + y*y + z*z) >= 4.2) continue;
-            // Eye socket: hollow at z=4, x=±1.5→round, y=0
-            if (z === 4 && (x === -2 || x === 1) && (y === 0 || y === 1)) continue;
-            // Glowing core eyes
-            if (z === 3 && (x === -2 || x === 1) && (y === 0 || y === 1)) {
-                push(x, y, z, CORE, 'head'); continue;
+            // Carve recessed visor channel across the brow (z=4, x=-2..2, y=0..1)
+            if (z === 4 && x >= -2 && x <= 2 && (y === 0 || y === 1)) continue;
+            // Glowing visor optic slit + dark visor surround at z=3
+            if (z === 3 && x >= -2 && x <= 2 && (y === 0 || y === 1)) {
+                const isOptic = (y === 0) && (
+                    typeKey === 'ancient' ? (x >= -1 && x <= 1) : (x !== 0)
+                );
+                push(x, y, z, isOptic ? CORE : GOLEM_VISOR, 'head');
+                continue;
             }
             // Top: accent creep (moss for FOREST, crystal/lava/gold for other types)
             const isMoss = y > 1 ? (Math.random() > 0.45) : false;
@@ -558,6 +565,15 @@ registerSkin({
         // Ellipsoid body centered at (0,0,0), half-axes (3, 3.5, 2.5)
         for (let x = -3; x <= 3; x++) for (let y = -3; y <= 3; y++) for (let z = -2; z <= 2; z++) {
             if ((x*x) / 9 + (y*y) / 12.25 + (z*z) / 6.25 >= 1) continue;
+            // Recessed glowing chest core rune on front torso
+            if (z === 2 && x === 0 && (y === 0 || y === 1)) {
+                push(x, y, z, CORE, 'body');
+                continue;
+            }
+            if (z === 2 && Math.abs(x) === 1 && (y === 0 || y === 1)) {
+                push(x, y, z, GOLEM_VISOR, 'body');
+                continue;
+            }
             const isMoss = y >= 1 && Math.random() > 0.6;
             if (Math.random() >= density) continue;
             push(x, y, z, isMoss ? rndMoss() : rndStone(), 'body');
