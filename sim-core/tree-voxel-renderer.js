@@ -19,29 +19,29 @@ import * as THREE from 'three';
 import { buildVoxelGeometry, VOXEL_FACES, VOXEL_FACE_INDICES, VOXEL_FACE_BRIGHTNESS } from './voxel-geometry.js';
 
 
-// ── Colour palettes (voxelchar05-inspired) ─────────────────────────────────────
-const BARK_BASE = [0x5d4037, 0x4e342e, 0x6d4c41, 0x795548, 0x3e2723];
-const BARK_EDGE = [0x3e2723, 0x2d1f14, 0x4e342e];
+// ── Colour palettes (harmonized post-human terrarium tones) ────────────────────
+const BARK_BASE = [0x5e4538, 0x4f392e, 0x6c5142, 0x765a49, 0x422f26];
+const BARK_EDGE = [0x402d24, 0x31231b, 0x4e392f];
 
-const LEAF_COLORS = [0x2e7d32, 0x388e3c, 0x1b5e20, 0x43a047, 0x33691e, 0x558b2f];
+const LEAF_COLORS = [0x3c7640, 0x488448, 0x2f6034, 0x569452, 0x44783c, 0x629650];
 
-const FRUIT_BARK  = [0x6d4c41, 0x5d4037, 0x4e342e];
-const BERRY_COLORS = [0xe53935, 0xd32f2f, 0xc62828, 0xff7043, 0xf4511e];
-const BERRY_HL    = 0xff8a80;  // highlight voxel
+const FRUIT_BARK   = [0x6c5142, 0x5e4538, 0x4f392e];
+const BERRY_COLORS = [0xd64937, 0xc43b2d, 0xb53227, 0xe26845, 0xd85536];
+const BERRY_HL     = 0xf2967c;  // highlight voxel
 
-// Stone: grey palette with subtle variation + rare mineral streak
-const STONE_BASE  = [0x78909c, 0x607d8b, 0x90a4ae, 0x546e7a, 0x8fa5b5];
-const STONE_DARK  = [0x455a64, 0x37474f, 0x4a5f6e];
-const STONE_VEIN  = [0xb0bec5, 0xcfd8dc, 0xeceff1];  // quartz/feldspar highlight
+// Stone: weathered limestone-slate with subtle mineral variation
+const STONE_BASE  = [0x7c8e99, 0x687b87, 0x91a2ac, 0x5b6e79, 0x8a9ca8];
+const STONE_DARK  = [0x4a5b65, 0x3d4b54, 0x51626d];
+const STONE_VEIN  = [0xb4c1c9, 0xd0d9de, 0xe8edf0];  // quartz/feldspar highlight
 
-// Grass: green top + warm tan sides
-const GRASS_TOP   = [0x4caf50, 0x43a047, 0x388e3c, 0x66bb6a, 0x558b2f];
-const GRASS_SIDE  = [0x795548, 0x6d4c41, 0x8d6e63, 0x7b5e4e];
-const GRASS_BLADE = [0x2e7d32, 0x388e3c, 0x1b5e20, 0x43a047];  // thin blade quads
+// Grass: sage-meadow top + warm taupe-earth sides
+const GRASS_TOP   = [0x5c9656, 0x528a4d, 0x497e46, 0x6da662, 0x629452];
+const GRASS_SIDE  = [0x7a5c4b, 0x6d5142, 0x896c5a, 0x765a4a];
+const GRASS_BLADE = [0x3d7540, 0x488248, 0x315f35, 0x549050];  // thin blade quads
 
-// Dirt: warm brown with darker striation
-const DIRT_BASE   = [0x966c4a, 0x8b5e3c, 0xa07850, 0x7a4f35, 0xb08060];
-const DIRT_DARK   = [0x6d4c3a, 0x5d3d2a, 0x7a5040];  // darker soil pockets
+// Dirt: desaturated warm loam with darker soil pockets
+const DIRT_BASE   = [0x8c6a52, 0x805f48, 0x96755b, 0x735440, 0x9f7e65];
+const DIRT_DARK   = [0x654b3a, 0x573f30, 0x705342];  // darker soil pockets
 
 // ── Seeded RNG (xorshift, same as house-voxel-renderer) ───────────────────────
 function makeRng(x, y, z) {

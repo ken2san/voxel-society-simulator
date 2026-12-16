@@ -145,8 +145,10 @@ function createSkyDome() {
             varying vec3 vLocalPos;
             void main() {
                 float h = normalize(vLocalPos).y;
-                float t = smoothstep(-0.18, 0.58, h);
+                float t = smoothstep(-0.12, 0.55, h);
                 gl_FragColor = vec4(mix(uBottomColor, uTopColor, t), 1.0);
+                #include <tonemapping_fragment>
+                #include <colorspace_fragment>
             }
         `,
         side: THREE.BackSide,
@@ -167,7 +169,7 @@ function createTerrariumPlinth() {
         new THREE.BoxGeometry(w1, 0.26, w1),
         new THREE.MeshLambertMaterial({ color: 0x334155 })
     );
-    topSlab.position.y = -0.13;
+    topSlab.position.y = -0.135;
     const baseSlab = new THREE.Mesh(
         new THREE.BoxGeometry(w2, 0.34, w2),
         new THREE.MeshLambertMaterial({ color: 0x1e293b })
@@ -1113,15 +1115,15 @@ export const visualBlocks = new Map();
 export let worldChangeCounter = 0;
 export const BLOCK_TYPES = {
     AIR:   { id: 0, name: 'Air' },
-    GRASS: { id: 1, name: 'Grass', color: 0x4CAF50, diggable: true, isGrassBlock: true },
-    DIRT:  { id: 2, name: 'Dirt', color: 0x966c4a, diggable: true, isDirtBlock: true },
-    STONE: { id: 3, name: 'Stone', color: 0x888888, diggable: true, isStoneBlock: true },
-    FRUIT: { id: 4, name: 'Fruit', color: 0xff4500, isEdible: true, foodValue: 50, drops: 'FRUIT_ITEM', isFruitBlock: true },
-    WOOD:  { id: 5, name: 'Wood', color: 0x8b5a2b, diggable: true, drops: 'WOOD_LOG', isWoodBlock: true },
-    LEAF:  { id: 6, name: 'Leaf', color: 0x228b22, diggable: true, isLeafBlock: true },
+    GRASS: { id: 1, name: 'Grass', color: 0x5c9456, diggable: true, isGrassBlock: true },
+    DIRT:  { id: 2, name: 'Dirt', color: 0x8c6a52, diggable: true, isDirtBlock: true },
+    STONE: { id: 3, name: 'Stone', color: 0x7e8c96, diggable: true, isStoneBlock: true },
+    FRUIT: { id: 4, name: 'Fruit', color: 0xd95838, isEdible: true, foodValue: 50, drops: 'FRUIT_ITEM', isFruitBlock: true },
+    WOOD:  { id: 5, name: 'Wood', color: 0x78553a, diggable: true, drops: 'WOOD_LOG', isWoodBlock: true },
+    LEAF:  { id: 6, name: 'Leaf', color: 0x3d7240, diggable: true, isLeafBlock: true },
     BED:   { id: 7, name: 'Charge Stone', color: 0x7b4fcf, isBed: true, isBedBlock: true, isChargeStone: true },
-    HOUSE_WALL: { id: 8, name: 'House Wall', color: 0xd8c39a, isHouseWall: true },
-    HOUSE_ROOF: { id: 9, name: 'House Roof', color: 0x6b4a2f, isHouseRoof: true },
+    HOUSE_WALL: { id: 8, name: 'House Wall', color: 0xd8cab0, isHouseWall: true },
+    HOUSE_ROOF: { id: 9, name: 'House Roof', color: 0x6c4c38, isHouseRoof: true },
     STONE_WALL: { id: 10, name: 'Stone Wall', color: 0x7b8a94, isHouseWall: true, isStoneWall: true },
     DARK_ROOF:  { id: 11, name: 'Dark Roof',  color: 0x46515e, isHouseRoof: true, isDarkRoof: true },
     CURIO: { id: 12, name: 'Curio', color: 0x2b1b3d, diggable: true, drops: 'CURIO_ITEM', isCurioBlock: true }
@@ -1977,12 +1979,12 @@ export function updateWorldLighting() {
                 scene.background.lerp(updateWorldLighting._flashColor, flash * 0.75);
             }
 
-            // Compute sky gradient zenith (deeper) & horizon (softer/warmer)
+            // Compute sky gradient zenith (richer sky) & horizon (airy misty blend matching fog)
             const zenith = updateWorldLighting._zenithColor;
             const horizon = updateWorldLighting._horizonColor;
-            zenith.copy(scene.background).multiplyScalar(0.68);
-            zenith.lerp(updateWorldLighting._nightZenith, (1 - dayFactor) * 0.5);
-            horizon.copy(scene.background).lerp(updateWorldLighting._seasonAmb, 0.32 * dayFactor);
+            zenith.copy(scene.background).multiplyScalar(0.52);
+            zenith.lerp(updateWorldLighting._nightZenith, (1 - dayFactor) * 0.65);
+            horizon.copy(scene.background).lerp(updateWorldLighting._seasonAmb, 0.36 * dayFactor);
             horizon.lerp(updateWorldLighting._nightHorizon, (1 - dayFactor) * 0.65);
             if (twilightFactor > 0.01 && !isHeavyRain) {
                 horizon.lerp(updateWorldLighting._twilightWarm, twilightFactor * 0.32);

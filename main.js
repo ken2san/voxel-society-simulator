@@ -82,6 +82,7 @@ async function init() {
 
         const controls = new OrbitControls(camera, renderer.domElement);
         controls.enableDamping = true;
+        controls.maxDistance = 150;
         controls.target.set(DISTRICT_CELL_SIZE / 2, 2, DISTRICT_CELL_SIZE / 2);
 
         window.focusCharacterInView = function focusCharacterInView(charOrId, opts = {}) {
