@@ -112,14 +112,20 @@ async function init() {
             return true;
         };
 
-        const ambientLight = new THREE.AmbientLight(0xcccccc);
+        // Hemisphere fill (sky vs earthy ground bounce) + angled sun key + cool back/rim light.
+        // Keeps top/+X/+Z/-X/-Z voxel planes distinct and separates silhouettes from the backdrop.
+        const ambientLight = new THREE.HemisphereLight(0xdff0ff, 0x665544, 0.52);
         scene.add(ambientLight);
-        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.7);
-        directionalLight.position.set(50, 50, 50).normalize();
+        const directionalLight = new THREE.DirectionalLight(0xfff8ee, 0.92);
+        directionalLight.position.set(16, 26, 9);
         scene.add(directionalLight);
+        scene.add(directionalLight.target);
+        const rimLight = new THREE.DirectionalLight(0xb8dcff, 0.50);
+        rimLight.position.set(-15, 11, -17);
+        scene.add(rimLight);
 
         setWorldObjects({
-            scene, camera, renderer, controls, ambientLight, directionalLight,
+            scene, camera, renderer, controls, ambientLight, directionalLight, rimLight,
             gameCanvas, minimapCanvas, minimapCtx
         });
 

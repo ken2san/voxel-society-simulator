@@ -38,7 +38,7 @@ export function removeAllCharacterObjects() {
     }
 }
 
-let scene, camera, renderer, controls, ambientLight, directionalLight;
+let scene, camera, renderer, controls, ambientLight, directionalLight, rimLight;
 let gameCanvas, minimapCanvas, minimapCtx;
 let campfireObjects = [];  // decorative campfires (not worldData blocks)
 let wellObject = null;     // single decorative village well
@@ -47,7 +47,7 @@ let wellObject = null;     // single decorative village well
 // Angel roams when child count ≥ angelChildThreshold.
 // Reaper roams when elder count ≥ reaperElderThreshold.
 let specialEntities = { angel: null, reaper: null };
-export { scene, camera, renderer, controls, ambientLight, directionalLight, gameCanvas, minimapCanvas, minimapCtx };
+export { scene, camera, renderer, controls, ambientLight, directionalLight, rimLight, gameCanvas, minimapCanvas, minimapCtx };
 
 function simIO() {
     return getSimulationIO();
@@ -60,6 +60,7 @@ export function setWorldObjects(objs) {
     controls = objs.controls;
     ambientLight = objs.ambientLight;
     directionalLight = objs.directionalLight;
+    rimLight = objs.rimLight;
     gameCanvas = objs.gameCanvas;
     minimapCanvas = objs.minimapCanvas;
     minimapCtx = objs.minimapCtx;
@@ -1711,23 +1712,35 @@ export function toScreenPosition(obj, camera) {
 export function updateWorldLighting() {
     const timeOfDay = (worldTime % getDayDuration()) / getDayDuration();
     const dayIntensity = Math.sin(timeOfDay * Math.PI);
-    if (directionalLight) directionalLight.intensity = Math.max(0, dayIntensity) * 0.8;
-    if (ambientLight) ambientLight.intensity = 0.3 + Math.max(0, dayIntensity) * 0.6;
+    const dayFactor = Math.max(0, dayIntensity);
+    const _isRaining = (typeof window !== 'undefined' && !!window._isRaining);
+    const _rainType  = (typeof window !== 'undefined' && window._rainType) || null;
+    const isHeavyRain = _isRaining && _rainType === 'heavy';
+    const rainKeyDim  = isHeavyRain ? 0.68 : (_isRaining ? 0.86 : 1.0);
+
+    if (directionalLight) directionalLight.intensity = dayFactor * 0.92 * rainKeyDim;
+    if (ambientLight) ambientLight.intensity = (0.24 + dayFactor * 0.28) * (isHeavyRain ? 0.85 : 1.0);
+    if (rimLight) rimLight.intensity = (0.34 + dayFactor * 0.16) * (isHeavyRain ? 0.85 : 1.0);
 
     const io = simIO();
 
-    // ── Seasonal sky / ambient colour ─────────────────────────────────────────
+    // ── Seasonal sky / ambient / rim colour ───────────────────────────────────
     // 4 season anchor colours indexed 0=Spring, 1=Summer, 2=Autumn, 3=Winter.
     // phase from window.currentSeasonInfo (0–1 over full cycle) is split into
     // 4 equal segments; we lerp smoothly between adjacent seasons.
     const SEASON_SKY = [0xb4d4f0, 0x6bc5ff, 0xe09040, 0xb0c8de];  // Spring→Summer→Autumn→Winter
-    const SEASON_AMB = [0xfff4fa, 0xfff8e8, 0xffe8c0, 0xeaf0ff];  // ambient tint per season
+    const SEASON_AMB = [0xfff4fa, 0xfff8e8, 0xffe8c0, 0xeaf0ff];  // ambient/key tint per season
+    const SEASON_RIM = [0xd4ecff, 0xc6e8ff, 0xffdfb8, 0xdceeff];  // back/rim tint per season
 
     if (!updateWorldLighting._s0) {
         updateWorldLighting._s0 = io.createColor(0);
         updateWorldLighting._s1 = io.createColor(0);
         updateWorldLighting._seasonSky = io.createColor(0);
         updateWorldLighting._seasonAmb = io.createColor(0);
+        updateWorldLighting._seasonRim = io.createColor(0);
+        updateWorldLighting._nightRim = io.createColor(0x7aa4e8);
+        updateWorldLighting._nightGround = io.createColor(0x1e2236);
+        updateWorldLighting._dayGround = io.createColor(0x665544);
     }
     const phase = (typeof window !== 'undefined' && window.currentSeasonInfo)
         ? window.currentSeasonInfo.phase : 0;
@@ -1743,8 +1756,20 @@ export function updateWorldLighting() {
     updateWorldLighting._s1.set(SEASON_AMB[ni]);
     updateWorldLighting._seasonAmb.lerpColors(updateWorldLighting._s0, updateWorldLighting._s1, t);
 
-    if (ambientLight) ambientLight.color.copy(updateWorldLighting._seasonAmb);
+    updateWorldLighting._s0.set(SEASON_RIM[si]);
+    updateWorldLighting._s1.set(SEASON_RIM[ni]);
+    updateWorldLighting._seasonRim.lerpColors(updateWorldLighting._s0, updateWorldLighting._s1, t);
+
+    if (ambientLight) {
+        ambientLight.color.copy(updateWorldLighting._seasonAmb);
+        if (ambientLight.groundColor?.lerpColors) {
+            ambientLight.groundColor.lerpColors(updateWorldLighting._nightGround, updateWorldLighting._dayGround, dayFactor);
+        }
+    }
     if (directionalLight) directionalLight.color.copy(updateWorldLighting._seasonAmb);
+    if (rimLight?.color?.lerpColors) {
+        rimLight.color.lerpColors(updateWorldLighting._nightRim, updateWorldLighting._seasonRim, dayFactor);
+    }
 
     // ── Sky background (lerp between night and seasonal day sky) ─────────────
     if (!updateWorldLighting._nightColor) updateWorldLighting._nightColor = io.createColor(0x0a0a2a);
@@ -1754,14 +1779,11 @@ export function updateWorldLighting() {
     if (scene) {
         if (!scene.background) scene.background = io.createColor(0x87CEEB);
         if (typeof scene.background?.lerpColors === 'function') {
-            scene.background.lerpColors(nightColor, dayColor, Math.max(0, dayIntensity));
+            scene.background.lerpColors(nightColor, dayColor, dayFactor);
             // Blend sky toward overcast — heavy rain = dark slate, drizzle = soft blue-grey
-            const _isRaining  = (typeof window !== 'undefined' && !!window._isRaining);
-            const _rainType   = (typeof window !== 'undefined' && window._rainType) || null;
             if (_isRaining) {
-                const isHeavy = _rainType === 'heavy';
-                const rainSkyHex   = isHeavy ? 0x556677 : 0x9aaabb;  // dark slate vs soft grey-blue
-                const rainSkyBlend = isHeavy ? 0.60 : 0.35;
+                const rainSkyHex   = isHeavyRain ? 0x556677 : 0x9aaabb;  // dark slate vs soft grey-blue
+                const rainSkyBlend = isHeavyRain ? 0.60 : 0.35;
                 if (!updateWorldLighting._rainColor) updateWorldLighting._rainColor = io.createColor(0x556677);
                 updateWorldLighting._rainColor.setHex(rainSkyHex);
                 scene.background.lerp(updateWorldLighting._rainColor, rainSkyBlend);
