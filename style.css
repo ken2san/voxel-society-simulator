@@ -238,12 +238,14 @@
 /* --- Voxel Society Simulator Styles --- */
 #gameCanvas { width: 100%; height: 65vh; background-color: rgba(255,255,255,0.01); }
 #minimapCanvas { width: 110px; height: 110px; background-color: #232946; border: 2.5px solid #3b82f6; border-radius: 1rem; box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
-.thought-bubble { position: fixed; pointer-events: none; font-size: 2.1rem; font-weight: bold; text-shadow: 0 2px 8px rgba(0,0,0,0.18); transition: opacity 0.2s; z-index: 10; display: flex; align-items: center; gap: 0.25em; overflow: visible; flex-wrap: nowrap; }
+.thought-bubble { position: fixed; pointer-events: none; font-size: 0.82rem; line-height: 1.15; font-weight: 600; text-shadow: 0 1px 3px rgba(0,0,0,0.35); transition: opacity 0.2s; z-index: 10; display: inline-flex; align-items: center; gap: 0.2em; overflow: visible; flex-wrap: nowrap; white-space: nowrap; transform: translate(-50%, 0); }
 .thought-bubble[data-show="true"] { opacity: 1; }
 .thought-bubble[data-show="false"] { opacity: 0; }
 
 /* Action icon animations */
 .action-icon {
+  font-size: 1.25rem !important;
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.45));
   transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 

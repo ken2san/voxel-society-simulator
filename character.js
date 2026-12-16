@@ -7263,30 +7263,26 @@ class Character {
         const applyTheme = (themeKey) => {
             if (this._lastBubbleTheme === themeKey) return;
             if (themeKey === 'love') {
-                this.thoughtBubble.style.background = 'rgba(255,220,235,0.96)';
-                this.thoughtBubble.style.border = '1.2px solid #f9a8d4';
-                this.thoughtBubble.style.borderColor = '#f9a8d4';
-                this.thoughtBubble.style.color = '#333';
+                this.thoughtBubble.style.background = 'rgba(131, 24, 67, 0.82)';
+                this.thoughtBubble.style.border = '1px solid rgba(249, 168, 212, 0.65)';
+                this.thoughtBubble.style.color = '#fdf2f8';
             } else if (themeKey === 'danger') {
-                this.thoughtBubble.style.background = 'rgba(255,90,80,0.93)';
-                this.thoughtBubble.style.border = '1.5px solid #f87171';
-                this.thoughtBubble.style.borderColor = '#f87171';
-                this.thoughtBubble.style.color = '#fff';
+                this.thoughtBubble.style.background = 'rgba(153, 27, 27, 0.86)';
+                this.thoughtBubble.style.border = '1px solid rgba(248, 113, 113, 0.75)';
+                this.thoughtBubble.style.color = '#fef2f2';
             } else if (themeKey === 'isolated') {
-                this.thoughtBubble.style.background = 'rgba(180,170,200,0.93)';
-                this.thoughtBubble.style.border = '1.2px solid #a78bfa';
-                this.thoughtBubble.style.borderColor = '#a78bfa';
-                this.thoughtBubble.style.color = '#fff';
+                this.thoughtBubble.style.background = 'rgba(49, 46, 129, 0.78)';
+                this.thoughtBubble.style.border = '1px solid rgba(167, 139, 250, 0.55)';
+                this.thoughtBubble.style.color = '#eef2ff';
             } else {
-                this.thoughtBubble.style.background = 'rgba(255,255,255,0.92)';
-                this.thoughtBubble.style.border = '1.2px solid #eee';
-                this.thoughtBubble.style.borderColor = '#eee';
-                this.thoughtBubble.style.color = '#333';
+                this.thoughtBubble.style.background = 'rgba(15, 23, 42, 0.74)';
+                this.thoughtBubble.style.border = '1px solid rgba(148, 163, 184, 0.32)';
+                this.thoughtBubble.style.color = '#f1f5f9';
             }
-            this.thoughtBubble.style.borderRadius = '16px';
-            this.thoughtBubble.style.boxShadow = '0 2px 8px #0001';
-            this.thoughtBubble.style.padding = '2px 8px';
-            this.thoughtBubble.style.fontSize = '1.08em';
+            this.thoughtBubble.style.borderRadius = '999px';
+            this.thoughtBubble.style.boxShadow = '0 2px 8px rgba(0, 0, 0, 0.28)';
+            this.thoughtBubble.style.padding = '2px 7px';
+            this.thoughtBubble.style.fontSize = '0.82rem';
             this._lastBubbleTheme = themeKey;
         };
         if (typeof window !== 'undefined' && window.showBubbles === false) {
@@ -7316,8 +7312,8 @@ class Character {
             if (this._lastBubbleHtml !== '❤️') this.thoughtBubble.textContent = '❤️';
             this.thoughtBubble.setAttribute('data-show', 'true');
             this.thoughtBubble.style.display = '';
-            this.thoughtBubble.style.left = `${pos.x - 18}px`;
-            this.thoughtBubble.style.top = `${pos.y - 48}px`;
+            this.thoughtBubble.style.left = `${pos.x}px`;
+            this.thoughtBubble.style.top = `${pos.y - 30}px`;
             this.thoughtBubble.style.position = 'fixed';
             applyTheme('love');
             this._lastBubbleVisible = true;
@@ -7354,13 +7350,14 @@ class Character {
         else if (!this.groupId && this.needs && this.needs.safety < 60) icons.push('😶');
         if (icons.length === 0) icons.push('🙂');
 
-        const neutralOnly = icons.length === 1 && icons[0] === '🙂' && !this.groupId;
-        if (perfProfile.activeCount >= 60 && !perfProfile.urgent && neutralOnly) {
+        const isSelected = typeof window !== 'undefined' && String(window.selectedCharacterId ?? '') === String(this.id);
+        const routineOnly = icons.length === 1 && (icons[0] === '🙂' || icons[0] === '🚶') && !this.groupId;
+        if (perfProfile.activeCount >= 28 && !perfProfile.urgent && !isSelected && routineOnly) {
             hideBubble();
             return;
         }
 
-        html += icons.map(ic => ` <span style="font-size:0.98em;vertical-align:middle;font-family:'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif;">${ic}</span>`).join('');
+        html += icons.map(ic => ` <span style="font-size:0.95em;vertical-align:middle;font-family:'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif;">${ic}</span>`).join('');
         if (!html) {
             hideBubble();
             return;
@@ -7386,10 +7383,10 @@ class Character {
         }
         if (this._lastBubbleHtml !== html) this.thoughtBubble.innerHTML = html;
         this.thoughtBubble.setAttribute('data-show', 'true');
-        this.thoughtBubble.style.left = `${screenPos.x - 14}px`;
-        this.thoughtBubble.style.top = `${screenPos.y - 50}px`;
+        this.thoughtBubble.style.left = `${screenPos.x}px`;
+        this.thoughtBubble.style.top = `${screenPos.y - 30}px`;
         this.thoughtBubble.style.position = 'fixed';
-        this.thoughtBubble.style.display = 'block';
+        this.thoughtBubble.style.display = 'inline-flex';
         applyTheme(themeKey);
         this._lastBubbleVisible = true;
         this._lastBubbleRefreshTs = now;
