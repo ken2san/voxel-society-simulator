@@ -39,6 +39,8 @@ export function removeAllCharacterObjects() {
 }
 
 let scene, camera, renderer, controls, ambientLight, directionalLight, rimLight;
+let skyDome = null;
+let terrariumPlinth = null;
 let gameCanvas, minimapCanvas, minimapCtx;
 let campfireObjects = [];  // decorative campfires (not worldData blocks)
 let wellObject = null;     // single decorative village well
@@ -86,7 +88,7 @@ function applyMeshShadows(root, { cast = false, receive = true } = {}) {
         const isBasic = !!mat?.isMeshBasicMaterial;
         const isTransparent = !!mat?.transparent;
         obj.castShadow = cast && !isBasic && !isTransparent;
-        // Skip transparent/DoubleSide meshes (e.g. crossed grass blades whose back-face
+        // Skip transparent meshes (incl. DoubleSide grass blades whose back-face
         // normals flip to -Y and would self-shadow into the terrain under normalBias).
         obj.receiveShadow = receive && !isBasic && !isTransparent;
     });
@@ -123,11 +125,70 @@ function configureCrowdShadows(crowdRenderer) {
     }
 }
 
+function createSkyDome() {
+    const geo = new THREE.SphereGeometry(280, 16, 12);
+    const mat = new THREE.ShaderMaterial({
+        uniforms: {
+            uTopColor:    { value: new THREE.Color(0x4a7fb5) },
+            uBottomColor: { value: new THREE.Color(0xd0e4f2) },
+        },
+        vertexShader: `
+            varying vec3 vLocalPos;
+            void main() {
+                vLocalPos = position;
+                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+        `,
+        fragmentShader: `
+            uniform vec3 uTopColor;
+            uniform vec3 uBottomColor;
+            varying vec3 vLocalPos;
+            void main() {
+                float h = normalize(vLocalPos).y;
+                float t = smoothstep(-0.18, 0.58, h);
+                gl_FragColor = vec4(mix(uBottomColor, uTopColor, t), 1.0);
+            }
+        `,
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+    });
+    const dome = new THREE.Mesh(geo, mat);
+    dome.renderOrder = -1;
+    dome.frustumCulled = false;
+    return dome;
+}
+
+function createTerrariumPlinth() {
+    const group = new THREE.Group();
+    const w1 = DISTRICT_CELL_SIZE + 0.36;
+    const w2 = DISTRICT_CELL_SIZE + 0.72;
+    const topSlab = new THREE.Mesh(
+        new THREE.BoxGeometry(w1, 0.26, w1),
+        new THREE.MeshLambertMaterial({ color: 0x334155 })
+    );
+    topSlab.position.y = -0.13;
+    const baseSlab = new THREE.Mesh(
+        new THREE.BoxGeometry(w2, 0.34, w2),
+        new THREE.MeshLambertMaterial({ color: 0x1e293b })
+    );
+    baseSlab.position.y = -0.43;
+    group.add(topSlab, baseSlab);
+    applyMeshShadows(group, { cast: false, receive: true });
+    return group;
+}
+
 function updateShadowCameraForActiveDistrict() {
-    if (!directionalLight) return;
     const bounds = getDistrictBounds(activeDistrictIndex, districtMode);
     const cx = bounds.centerX;
     const cz = bounds.centerZ;
+    if (skyDome) {
+        skyDome.position.set(cx, 0, cz);
+    }
+    if (terrariumPlinth) {
+        terrariumPlinth.position.set(cx, 0, cz);
+    }
+    if (!directionalLight) return;
     directionalLight.position.set(cx + 16, 26, cz + 9);
     if (directionalLight.target?.position) {
         directionalLight.target.position.set(cx, 2, cz);
@@ -152,6 +213,12 @@ export function setWorldObjects(objs) {
     gameCanvas = objs.gameCanvas;
     minimapCanvas = objs.minimapCanvas;
     minimapCtx = objs.minimapCtx;
+    if (scene && typeof window !== 'undefined') {
+        if (!skyDome) skyDome = createSkyDome();
+        if (skyDome.parent !== scene) scene.add(skyDome);
+        if (!terrariumPlinth) terrariumPlinth = createTerrariumPlinth();
+        if (terrariumPlinth.parent !== scene) scene.add(terrariumPlinth);
+    }
     updateShadowCameraForActiveDistrict();
     applyDistrictVisualization();
     emitDistrictChange();
@@ -1807,10 +1874,16 @@ export function findValidSpawn() {
 export function toScreenPosition(obj, camera) {
     return simIO().toScreenPosition(obj, camera, renderer?.domElement);
 }
+const SEASON_SKY = [0xb4d4f0, 0x6bc5ff, 0xe09040, 0xb0c8de];  // Spring→Summer→Autumn→Winter
+const SEASON_AMB = [0xfff4fa, 0xfff8e8, 0xffe8c0, 0xeaf0ff];  // ambient/key tint per season
+const SEASON_RIM = [0xd4ecff, 0xc6e8ff, 0xffdfb8, 0xdceeff];  // back/rim tint per season
+
 export function updateWorldLighting() {
     const timeOfDay = (worldTime % getDayDuration()) / getDayDuration();
-    const dayIntensity = Math.sin(timeOfDay * Math.PI);
-    const dayFactor = Math.max(0, dayIntensity);
+    // Smooth periodic curve aligned with isNight (0..0.5 day, 0.5..1.0 night):
+    // opens on sunlit morning at worldTime=0, peaks at noon, settles to true night after 0.6.
+    const dayFactor = Math.max(0, Math.min(1, 0.55 + 0.65 * Math.sin(2 * Math.PI * (timeOfDay + 0.04))));
+    const twilightFactor = Math.max(0, 1 - Math.abs(dayFactor - 0.42) / 0.34);
     const _isRaining = (typeof window !== 'undefined' && !!window._isRaining);
     const _rainType  = (typeof window !== 'undefined' && window._rainType) || null;
     const isHeavyRain = _isRaining && _rainType === 'heavy';
@@ -1831,14 +1904,6 @@ export function updateWorldLighting() {
 
     const io = simIO();
 
-    // ── Seasonal sky / ambient / rim colour ───────────────────────────────────
-    // 4 season anchor colours indexed 0=Spring, 1=Summer, 2=Autumn, 3=Winter.
-    // phase from window.currentSeasonInfo (0–1 over full cycle) is split into
-    // 4 equal segments; we lerp smoothly between adjacent seasons.
-    const SEASON_SKY = [0xb4d4f0, 0x6bc5ff, 0xe09040, 0xb0c8de];  // Spring→Summer→Autumn→Winter
-    const SEASON_AMB = [0xfff4fa, 0xfff8e8, 0xffe8c0, 0xeaf0ff];  // ambient/key tint per season
-    const SEASON_RIM = [0xd4ecff, 0xc6e8ff, 0xffdfb8, 0xdceeff];  // back/rim tint per season
-
     if (!updateWorldLighting._s0) {
         updateWorldLighting._s0 = io.createColor(0);
         updateWorldLighting._s1 = io.createColor(0);
@@ -1848,6 +1913,11 @@ export function updateWorldLighting() {
         updateWorldLighting._nightRim = io.createColor(0x88b4f4);
         updateWorldLighting._nightGround = io.createColor(0x647494);
         updateWorldLighting._dayGround = io.createColor(0x9aa896);
+        updateWorldLighting._zenithColor = io.createColor(0x3a6aa0);
+        updateWorldLighting._horizonColor = io.createColor(0xd8e8f2);
+        updateWorldLighting._nightZenith = io.createColor(0x070a1c);
+        updateWorldLighting._nightHorizon = io.createColor(0x162040);
+        updateWorldLighting._twilightWarm = io.createColor(0xf0a672);
     }
     const phase = (typeof window !== 'undefined' && window.currentSeasonInfo)
         ? window.currentSeasonInfo.phase : 0;
@@ -1873,15 +1943,20 @@ export function updateWorldLighting() {
             ambientLight.groundColor.lerpColors(updateWorldLighting._nightGround, updateWorldLighting._dayGround, dayFactor);
         }
     }
-    if (directionalLight) directionalLight.color.copy(updateWorldLighting._seasonAmb);
+    if (directionalLight) {
+        directionalLight.color.copy(updateWorldLighting._seasonAmb);
+        if (twilightFactor > 0.01 && typeof directionalLight.color.lerp === 'function') {
+            directionalLight.color.lerp(updateWorldLighting._twilightWarm, twilightFactor * 0.35);
+        }
+    }
     if (rimLight?.color?.lerpColors) {
         rimLight.color.lerpColors(updateWorldLighting._nightRim, updateWorldLighting._seasonRim, dayFactor);
     }
 
-    // ── Sky background (lerp between night and seasonal day sky) ─────────────
+    // ── Sky background, gradient dome & horizon fog ───────────────────────────
     if (!updateWorldLighting._nightColor) updateWorldLighting._nightColor = io.createColor(0x0a0a2a);
     const nightColor = updateWorldLighting._nightColor;
-    const dayColor   = updateWorldLighting._seasonSky;  // seasonal sky replaces static 0x87CEEB
+    const dayColor   = updateWorldLighting._seasonSky;
 
     if (scene) {
         if (!scene.background) scene.background = io.createColor(0x87CEEB);
@@ -1889,7 +1964,7 @@ export function updateWorldLighting() {
             scene.background.lerpColors(nightColor, dayColor, dayFactor);
             // Blend sky toward overcast — heavy rain = dark slate, drizzle = soft blue-grey
             if (_isRaining) {
-                const rainSkyHex   = isHeavyRain ? 0x556677 : 0x9aaabb;  // dark slate vs soft grey-blue
+                const rainSkyHex   = isHeavyRain ? 0x556677 : 0x9aaabb;
                 const rainSkyBlend = isHeavyRain ? 0.60 : 0.35;
                 if (!updateWorldLighting._rainColor) updateWorldLighting._rainColor = io.createColor(0x556677);
                 updateWorldLighting._rainColor.setHex(rainSkyHex);
@@ -1901,8 +1976,26 @@ export function updateWorldLighting() {
                 if (!updateWorldLighting._flashColor) updateWorldLighting._flashColor = io.createColor(0xeef8ff);
                 scene.background.lerp(updateWorldLighting._flashColor, flash * 0.75);
             }
+
+            // Compute sky gradient zenith (deeper) & horizon (softer/warmer)
+            const zenith = updateWorldLighting._zenithColor;
+            const horizon = updateWorldLighting._horizonColor;
+            zenith.copy(scene.background).multiplyScalar(0.68);
+            zenith.lerp(updateWorldLighting._nightZenith, (1 - dayFactor) * 0.5);
+            horizon.copy(scene.background).lerp(updateWorldLighting._seasonAmb, 0.32 * dayFactor);
+            horizon.lerp(updateWorldLighting._nightHorizon, (1 - dayFactor) * 0.65);
+            if (twilightFactor > 0.01 && !isHeavyRain) {
+                horizon.lerp(updateWorldLighting._twilightWarm, twilightFactor * 0.32);
+            }
+            if (skyDome?.material?.uniforms) {
+                skyDome.material.uniforms.uTopColor.value.copy(zenith);
+                skyDome.material.uniforms.uBottomColor.value.copy(horizon);
+            }
+            if (scene.fog?.color) {
+                scene.fog.color.copy(horizon);
+            }
         } else {
-            scene.background = dayIntensity >= 0.5 ? dayColor.clone() : nightColor.clone();
+            scene.background = dayFactor >= 0.5 ? dayColor.clone() : nightColor.clone();
         }
     }
 }

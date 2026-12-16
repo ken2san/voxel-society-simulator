@@ -68,9 +68,14 @@ async function init() {
         // Cap HiDPI rendering so Retina screens do not quadruple the pixel workload
         // once the observed population becomes large.
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, _isMobile ? 1.0 : 1.25));
+        // Filmic tone mapping keeps sunlit highlights & glowing accents natural without harsh clipping.
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.06;
         // Soft directional shadows on desktop; mobile keeps zero-cost rim/hemisphere + feathered contact blobs.
         renderer.shadowMap.enabled = !_isMobile;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        // Subtle atmospheric horizon fog (color synced in updateWorldLighting; sky dome opts out via fog:false).
+        scene.fog = new THREE.FogExp2(0xc4dcef, 0.0065);
 
         minimapCanvas.width = 96;
         minimapCanvas.height = 96;
@@ -124,12 +129,13 @@ async function init() {
         if (!_isMobile) {
             directionalLight.castShadow = true;
             directionalLight.shadow.mapSize.set(1024, 1024);
+            // Sized for a 16-wide active district with height ≤ 10 (with comfortable corner headroom).
             directionalLight.shadow.camera.near = 1;
             directionalLight.shadow.camera.far = 65;
-            directionalLight.shadow.camera.left = -14;
-            directionalLight.shadow.camera.right = 14;
-            directionalLight.shadow.camera.top = 14;
-            directionalLight.shadow.camera.bottom = -14;
+            directionalLight.shadow.camera.left = -15.5;
+            directionalLight.shadow.camera.right = 15.5;
+            directionalLight.shadow.camera.top = 15.5;
+            directionalLight.shadow.camera.bottom = -15.5;
             directionalLight.shadow.bias = -0.0005;
             directionalLight.shadow.normalBias = 0.035;
             directionalLight.shadow.intensity = 0.72;
