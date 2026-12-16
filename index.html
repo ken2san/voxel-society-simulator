@@ -15,15 +15,15 @@
     <link href="https://cdn.jsdelivr.net/npm/aos@2.3.4/dist/aos.css" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/aos@2.3.4/dist/aos.js"></script>
     <style>
-        body { font-family: 'Inter', sans-serif; margin: 0; overflow: hidden; background: linear-gradient(120deg, #232946 0%, #1a1a2e 100%); }
+        body { font-family: 'Inter', sans-serif; margin: 0; overflow: hidden; background: linear-gradient(145deg, #0f172a 0%, #162036 100%); }
         /* Soft vignette effect for game area */
         #game-container::before {
             content: '';
             position: absolute;
             left: 0; top: 0; right: 0; bottom: 0;
             pointer-events: none;
-            border-radius: 2rem;
-            box-shadow: 0 0 0 9999px rgba(30,41,59,0.18) inset, 0 0 80px 8px rgba(60,130,246,0.08) inset;
+            border-radius: 1.25rem;
+            box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.14) inset, 0 0 60px 6px rgba(15, 23, 42, 0.18) inset;
             z-index: 1;
         }
 
@@ -236,11 +236,11 @@
             </button>
         </div>
     </div>
-    <div id="game-container" class="relative w-full max-w-6xl flex justify-center mb-6" data-aos="zoom-in" data-aos-delay="200">
-        <div class="relative w-full max-w-5xl card p-6">
-            <canvas id="gameCanvas" width="800" height="600" style="background:#222; border-radius:1rem; display:block;"></canvas>
-            <canvas id="minimapCanvas" width="96" height="96" class="absolute top-6 right-6" style="background:#111; border-radius:0.5rem; display:block;"></canvas>
-            <button id="centreCameraBtn" title="Reset camera to world centre" style="position:absolute;bottom:24px;left:24px;z-index:10;padding:6px 16px;border-radius:999px;background:rgba(15,23,42,0.72);color:#e2e8f0;font-size:0.82em;font-weight:700;border:1.5px solid rgba(148,163,184,0.45);cursor:pointer;backdrop-filter:blur(6px);box-shadow:0 2px 10px rgba(0,0,0,0.28);letter-spacing:0.03em;transition:background 0.15s;">🎯 Centre</button>
+    <div id="game-container" class="relative w-full max-w-6xl flex justify-center mb-4" data-aos="zoom-in" data-aos-delay="200">
+        <div class="relative w-full max-w-5xl card p-3">
+            <canvas id="gameCanvas" width="800" height="600" style="background:#0f172a; border-radius:0.85rem; display:block;"></canvas>
+            <canvas id="minimapCanvas" width="96" height="96" class="absolute top-5 right-5" style="background:#1e293b; border-radius:0.75rem; display:block;"></canvas>
+            <button id="centreCameraBtn" title="Reset camera to world centre" style="position:absolute;bottom:20px;left:20px;z-index:10;padding:6px 14px;border-radius:999px;background:rgba(15,23,42,0.78);color:#f1f5f9;font-size:0.8em;font-weight:700;border:1px solid rgba(148,163,184,0.34);cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 4px 12px rgba(0,0,0,0.28);letter-spacing:0.03em;transition:background 0.15s;">🎯 Centre</button>
         </div>
     </div>
 

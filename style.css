@@ -1,6 +1,6 @@
 #game-container {
   position: relative;
-  left: 40px;
+  left: 0;
 }
 
 /* ── Mobile floating HUD ─────────────────────────────────────────────────── */
@@ -11,31 +11,31 @@
   justify-content: space-between;
   gap: 8px;
   padding: 0 16px;
-  border-top: 1px solid rgba(148, 163, 184, 0.1);
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
 }
 
 .m-hud-btn {
   flex-shrink: 0;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   border-radius: 999px;
-  border: 1.5px solid rgba(148, 163, 184, 0.3);
+  border: 1px solid rgba(148, 163, 184, 0.26);
   padding: 7px 16px;
   cursor: pointer;
-  color: #e2e8f0;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.25);
-  transition: opacity 0.15s;
+  color: #f1f5f9;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+  transition: opacity 0.15s, background 0.15s;
   -webkit-tap-highlight-color: transparent;
 }
 
-.m-hud-btn:disabled { opacity: 0.5; }
+.m-hud-btn:disabled { opacity: 0.45; }
 
-.m-hud-start  { background: linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%); }
-.m-hud-finish { background: linear-gradient(90deg, #b91c1c 0%, #ef4444 100%); }
-.m-hud-busy   { background: linear-gradient(90deg, #374151 0%, #4b5563 100%); }
-.m-hud-icon   { background: rgba(30, 41, 59, 0.8); padding: 7px 12px; font-size: 18px; }
-.m-hud-regen  { background: rgba(30, 41, 59, 0.8); padding: 7px 12px; font-size: 18px;
-               border-color: rgba(251, 146, 60, 0.4); }
+.m-hud-start  { background: linear-gradient(135deg, #2563eb 0%, #0284c7 100%); border-color: rgba(125, 211, 252, 0.4); }
+.m-hud-finish { background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%); border-color: rgba(252, 165, 165, 0.4); }
+.m-hud-busy   { background: rgba(51, 65, 85, 0.9); }
+.m-hud-icon   { background: rgba(30, 41, 59, 0.85); padding: 7px 12px; font-size: 17px; }
+.m-hud-regen  { background: rgba(30, 41, 59, 0.85); padding: 7px 12px; font-size: 17px;
+               border-color: rgba(251, 146, 60, 0.36); }
 .m-hud-regen:not(:disabled):active { background: rgba(124, 45, 18, 0.6); }
 
 .m-hud-info {
@@ -69,11 +69,11 @@
   z-index: 200;
   flex-direction: column;
   padding-bottom: env(safe-area-inset-bottom, 0px);
-  background: rgba(10, 16, 40, 0.92);
+  background: rgba(15, 23, 42, 0.88);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border-radius: 16px 16px 0 0;
-  border-top: 1px solid rgba(148, 163, 184, 0.15);
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
   box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.35);
   overflow: hidden;
 }
@@ -236,8 +236,8 @@
 }
 
 /* --- Voxel Society Simulator Styles --- */
-#gameCanvas { width: 100%; height: 65vh; background-color: rgba(255,255,255,0.01); }
-#minimapCanvas { width: 110px; height: 110px; background-color: #232946; border: 2.5px solid #3b82f6; border-radius: 1rem; box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
+#gameCanvas { width: 100%; height: 70vh; background-color: rgba(15, 23, 42, 0.02); }
+#minimapCanvas { width: 96px; height: 96px; background-color: #1e293b; border: 1.5px solid rgba(148, 163, 184, 0.42); border-radius: 0.75rem; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.32); }
 .thought-bubble { position: fixed; pointer-events: none; font-size: 0.82rem; line-height: 1.15; font-weight: 600; text-shadow: 0 1px 3px rgba(0,0,0,0.35); transition: opacity 0.2s; z-index: 10; display: inline-flex; align-items: center; gap: 0.2em; overflow: visible; flex-wrap: nowrap; white-space: nowrap; transform: translate(-50%, 0); }
 .thought-bubble[data-show="true"] { opacity: 1; }
 .thought-bubble[data-show="false"] { opacity: 0; }
@@ -292,13 +292,13 @@
 .event-effect-death { animation: deathFade 1.4s ease-in  forwards; }
 .event-effect-grow  { animation: growPulse 1.6s ease-out forwards; }
 .event-effect-bond  { animation: bondPulse 1.8s ease-out forwards; }
-.card { background: linear-gradient(120deg, #232946 80%, #1a1a2e 100%); border-radius: 2rem; box-shadow: 0 16px 32px -8px rgba(0,0,0,0.22), 0 8px 16px -6px rgba(0,0,0,0.14); border: 2px solid #3b82f6; }
-h1 { font-size: 2.7rem; color: #60a5fa; letter-spacing: 0.04em; text-shadow: 0 2px 8px rgba(0,0,0,0.18); }
-p { font-size: 1.15rem; color: #e0e7ef; }
-#messageBox { background: #232946; border: 2px solid #3b82f6; box-shadow: 0 8px 24px rgba(0,0,0,0.22); }
-#messageText { color: #60a5fa; }
-#messageBoxCloseBtn { background: #3b82f6; color: #fff; border-radius: 1rem; }
-#debugToggle { accent-color: #3b82f6; }
+.card { background: linear-gradient(155deg, rgba(15, 23, 42, 0.92) 0%, rgba(22, 32, 54, 0.96) 100%); border-radius: 1.25rem; box-shadow: 0 18px 40px -10px rgba(0, 0, 0, 0.42), 0 6px 16px -6px rgba(0, 0, 0, 0.24); border: 1px solid rgba(148, 163, 184, 0.22); }
+h1 { font-size: 1.55rem; color: #f1f5f9; letter-spacing: 0.03em; font-weight: 700; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); }
+p { font-size: 1.05rem; color: #cbd5e1; }
+#messageBox { background: rgba(15, 23, 42, 0.94); border: 1px solid rgba(148, 163, 184, 0.28); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42); backdrop-filter: blur(12px); }
+#messageText { color: #e2e8f0; }
+#messageBoxCloseBtn { background: #2563eb; color: #fff; border-radius: 0.75rem; }
+#debugToggle { accent-color: #38bdf8; }
 
 /* Resource slider styles */
 .range {

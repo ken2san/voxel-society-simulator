@@ -45,15 +45,17 @@
             display: flex;
             align-items: center;
             gap: 5px;
-            background: rgba(15,23,42,0.72);
-            border: 1px solid rgba(148,163,184,0.25);
-            backdrop-filter: blur(8px);
-            -webkit-backdrop-filter: blur(8px);
+            background: rgba(15, 23, 42, 0.78);
+            border: 1px solid rgba(148, 163, 184, 0.26);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
             border-radius: 999px;
-            padding: 5px 10px;
-            color: #e2e8f0;
+            padding: 5px 11px;
+            color: #f1f5f9;
             font-size: 13px;
             font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
             white-space: nowrap;
         }
 
@@ -105,14 +107,25 @@
         /* ── Minimap (bottom-right corner) ── */
         #minimapCanvas {
             position: fixed;
-            bottom: 70px;
+            bottom: 84px;
             right: 14px;
             right: max(14px, env(safe-area-inset-right));
             z-index: 25;
-            border-radius: 10px;
-            border: 1px solid rgba(148,163,184,0.3);
-            background: #111;
+            border-radius: 12px;
+            border: 1.5px solid rgba(148, 163, 184, 0.38);
+            background: #1e293b;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
             touch-action: none;
+        }
+
+        /* ── Compact thought micro-pills (parity with style.css) ── */
+        .thought-bubble {
+            pointer-events: none;
+            z-index: 10;
+            line-height: 1.15;
+            font-weight: 600;
+            white-space: nowrap;
+            transform: translate(-50%, 0);
         }
 
         /* ── Settings drawer ── */
