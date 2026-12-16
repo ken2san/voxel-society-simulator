@@ -17,7 +17,6 @@
 import * as THREE from 'three';
 import { buildVoxelGeometry } from './voxel-geometry.js';
 
-const S = 0.10; // legacy scale kept for buildReaperGroup until C2
 const ENTITY_VS = 0.068; // golem-harmonized voxel scale (~1.35u tall)
 
 function buildMergedPart(coords, voxelSize = ENTITY_VS, unlit = false) {
@@ -31,15 +30,6 @@ function buildMergedPart(coords, voxelSize = ENTITY_VS, unlit = false) {
     const mat = unlit
         ? new THREE.MeshBasicMaterial({ vertexColors: true })
         : new THREE.MeshLambertMaterial({ vertexColors: true });
-    return new THREE.Mesh(geo, mat);
-}
-
-// ── Legacy geometry helper (used by buildReaperGroup until C2) ────────────────
-function box(w, h, d, color, unlit = false) {
-    const geo = new THREE.BoxGeometry(w * S, h * S, d * S);
-    const mat = unlit
-        ? new THREE.MeshBasicMaterial({ color })
-        : new THREE.MeshLambertMaterial({ color });
     return new THREE.Mesh(geo, mat);
 }
 
@@ -206,207 +196,153 @@ export function buildAngelGroup() {
     return root;
 }
 
-// ── Reaper ────────────────────────────────────────────────────────────────────
-// Pro chibi-voxel design: two-tone robe depth, skull framed by oversized hood,
-// asymmetric raised scythe arm, blade arc above head, two golden fangs.
+// ── Reaper / Devil: Obsidian Ash Warden ───────────────────────────────────────
+// Lore-aligned weathered basalt & plum-ash sentinel with swept obsidian horns,
+// hollow cowl, twin ember slits, and swaying Soul Lantern (~1.35u tall, 6 merged meshes).
 export function buildReaperGroup() {
     const root = new THREE.Group();
-    const bodyGroup = new THREE.Group(); // world.js controls root; bodyGroup holds all mesh
+    const bodyGroup = new THREE.Group(); // world.js controls root; bodyGroup holds local sway
     root.add(bodyGroup);
 
-    // Two robe tones — standard voxel trick for depth without lighting math
-    const ROBE   = 0x1a0f22;   // core shadow robe
-    const ROBEF  = 0x2e1840;   // front-face robe (lighter = ambient bounce)
-    const TRIM   = 0x8b1c2e;   // crimson accent
-    const BONE   = 0xe8e0cc;   // skull / hands
-    const TOOTH  = 0xd4a820;   // golden fangs
-    const EYE    = 0xff1111;   // hot red glow
-    const HANDLE = 0x3a1a0a;   // very dark brown
-    const BLADE  = 0xd0dce0;   // cold silver
-    const BLADED = 0x8898a0;   // blade inner (darker edge = 2-tone blade form)
+    const CLOAK_DK  = 0x353145; // deep slate-plum shadow fold
+    const CLOAK_MID = 0x48425c; // readable weathered basalt cloak
+    const MANTLE    = 0x625870; // oxidized ash-bronze shoulder mantle
+    const VOID      = 0x15111f; // deep shadowed hollow cowl interior
+    const HORN_BASE = 0x64748b; // cool slate horn root
+    const HORN_TIP  = 0x94a3b8; // rim-catching pale obsidian horn tip
+    const IRON      = 0x475569; // wrought-iron lantern frame / staff
+    const EMBER     = 0xf43f5e; // crimson-rose soul lantern glow
+    const EYE_GLOW  = 0xfb7185; // calm twin rose-ember optic slits
+    const ASH_MOTE  = 0x94a3b8;
 
-    // ── Robe skirt — wider at base, TRIM hem on bottom tier ──────────────────
-    const SKIRT = [[5, 2, 5], [6, 2, 6], [8, 2, 7]];
-    for (let i = 0; i < 3; i++) {
-        const [sw, sh, sd] = SKIRT[i];
-        const tier = box(sw, sh, sd, ROBE);
-        tier.position.y = (-2 - i * 2) * S;
-        bodyGroup.add(tier);
+    // ── Draped basalt cloak with tattered hovering hem & oxidized mantle ─────
+    const bodyVox = [];
+    for (let y = -7; y <= 4; y++) {
+        const rx = y <= -5 ? 3 : y <= 2 ? 3 : 4;
+        const rz = y <= -4 ? 2 : 2;
+        for (let x = -rx; x <= rx; x++) {
+            for (let z = -rz; z <= rz; z++) {
+                // Hollow core on lower tattered hem; keep jagged drifting strips
+                if (y <= -5) {
+                    const isEdge = Math.abs(x) === rx || Math.abs(z) === rz;
+                    if (!isEdge) continue;
+                    const tatter = ((x * 3 + z * 5) & 3);
+                    if (y === -7 && tatter !== 0) continue;
+                    if (y === -6 && tatter === 3) continue;
+                } else if (Math.abs(x) === rx && Math.abs(z) === rz) {
+                    continue; // chamfer corners
+                }
+                const isMantle = y >= 3 || (y === 2 && Math.abs(x) >= 3);
+                const col = isMantle ? MANTLE
+                    : (z >= 1 && Math.abs(x) <= 1 ? CLOAK_MID : (y <= -4 ? CLOAK_DK : CLOAK_MID));
+                bodyVox.push([x, y, z, col]);
+            }
+        }
     }
-    // Crimson hem strip on bottom tier — grounds the silhouette
-    const hem = box(8, 0.8, 0.5, TRIM);
-    hem.position.set(0, -7.4 * S, 3.6 * S);
-    bodyGroup.add(hem);
+    // Subtle tucked left sleeve + raised right lantern-bearing shoulder
+    for (let y = -2; y <= 2; y++) {
+        bodyVox.push([-4, y, 0, CLOAK_DK]);
+        if (y >= 0) bodyVox.push([4, y, 1, CLOAK_MID]);
+    }
+    bodyGroup.add(buildMergedPart(bodyVox, ENTITY_VS, false));
 
-    // ── Robe body: widened to match skirt/hood (was 5w/7h — read as a thin
-    //    "pencil" waist between the wider skirt below and hood above) ─────────
-    const body = box(7, 6, 4, ROBE);
-    body.position.y = 1.5 * S;
-    bodyGroup.add(body);
-    const bodyFront = box(6, 5, 0.6, ROBEF);
-    bodyFront.position.set(0, 1.8 * S, 2.3 * S);
-    bodyGroup.add(bodyFront);
-
-    // Belt — border ring + central buckle + dangling sash
-    const beltF = box(5.5, 1.2, 0.6, TRIM);
-    beltF.position.set(0, -0.2 * S, 2.3 * S);
-    bodyGroup.add(beltF);
-    const beltB = box(5.5, 1.2, 0.6, TRIM);
-    beltB.position.set(0, -0.2 * S, -2.3 * S);
-    bodyGroup.add(beltB);
-    const beltSL = box(0.6, 1.2, 3.5, TRIM);
-    beltSL.position.set(-2.8 * S, -0.2 * S, 0);
-    bodyGroup.add(beltSL);
-    const beltSR = box(0.6, 1.2, 3.5, TRIM);
-    beltSR.position.set(2.8 * S, -0.2 * S, 0);
-    bodyGroup.add(beltSR);
-    // Bone belt buckle (visual anchor at center front)
-    const buckle = box(1.4, 1.6, 0.9, BONE);
-    buckle.position.set(0, -0.2 * S, 2.7 * S);
-    bodyGroup.add(buckle);
-    // Dangling sash left-of-center
-    const sash = box(1, 3.5, 0.5, TRIM);
-    sash.position.set(-1.2 * S, -3 * S, 2.2 * S);
-    bodyGroup.add(sash);
-
-    // ── Arms — asymmetric pose (left hangs, right raises for scythe) ──────────
-    const armL = box(1.5, 3.5, 1.5, ROBE);
-    armL.position.set(-3.5 * S, 2.3 * S, 0);
-    bodyGroup.add(armL);
-    const handL = box(1.3, 1, 1.3, BONE);
-    handL.position.set(-3.5 * S, 0.3 * S, 0);
-    bodyGroup.add(handL);
-
-    const armR = box(1.5, 3, 1.5, ROBE);
-    armR.position.set(3.5 * S, 3.8 * S, 0);
-    bodyGroup.add(armR);
-    const handR = box(1.3, 1, 1.3, BONE);
-    handR.position.set(3.5 * S, 2 * S, 0);
-    bodyGroup.add(handR);
-
-    // ── Head group ────────────────────────────────────────────────────────────
+    // ── Hollow shadowed cowl + swept obsidian horns + calm ember optic slits ─
     const headGroup = new THREE.Group();
-    headGroup.position.y = 8.5 * S;
+    headGroup.position.y = 7.2 * ENTITY_VS;
     bodyGroup.add(headGroup);
 
-    // Skull — narrower (4w) than hood width (7w) so face is framed / shadowed
-    const skull = box(4, 6, 3, BONE);
-    skull.position.set(0, -0.5 * S, 1.2 * S);
-    headGroup.add(skull);
-    // Hollow cheek shadows (dark robe spots — give skull its concave personality)
-    for (const cx of [-1.5, 1.5]) {
-        const cheek = box(1, 1.5, 0.6, ROBE);
-        cheek.position.set(cx * S, -1.3 * S, 2.8 * S);
-        headGroup.add(cheek);
+    const cowlVox = [];
+    const eyeVox  = [];
+    for (let x = -3; x <= 3; x++) {
+        for (let y = -2; y <= 3; y++) {
+            for (let z = -3; z <= 2; z++) {
+                if (Math.abs(x) === 3 && Math.abs(z) >= 2) continue;
+                if (y === 3 && (Math.abs(x) >= 3 || z >= 2 || z <= -3)) continue;
+                // Carve recessed hollow cowl opening on front (+Z)
+                if (z === 2 && Math.abs(x) <= 1 && y >= -2 && y <= 1) continue;
+                if (z === 1 && Math.abs(x) <= 1 && y >= -2 && y <= 1) {
+                    // Calm twin ember optic slits inside shadowed hood
+                    if (y === 0 && Math.abs(x) === 1) {
+                        eyeVox.push([x, y, z, EYE_GLOW]);
+                    } else {
+                        cowlVox.push([x, y, z, VOID]);
+                    }
+                    continue;
+                }
+                const col = (y === 2 && z >= 1) ? MANTLE : (z <= -2 ? CLOAK_DK : CLOAK_MID);
+                cowlVox.push([x, y, z, col]);
+            }
+        }
     }
-
-    // Hood — wide back block (7w > skull 4w = skull visibly recessed)
-    const hoodBack = box(7, 6, 5, ROBE);
-    hoodBack.position.set(0, 0.5 * S, -1.2 * S);
-    headGroup.add(hoodBack);
-    // Hood side lips — frame face opening, give clean 3/4-view profile
-    for (const sx of [-3.6 * S, 3.6 * S]) {
-        const lip = box(0.8, 7, 1.5, ROBE);
-        lip.position.set(sx, 0.5 * S, 0.9 * S);
-        headGroup.add(lip);
+    // Swept twin obsidian horns curving outward and slightly back
+    for (const side of [-1, 1]) {
+        cowlVox.push([side * 3, 2, 0, HORN_BASE]);
+        cowlVox.push([side * 4, 3, -1, HORN_BASE]);
+        cowlVox.push([side * 5, 4, -1, HORN_TIP]);
+        cowlVox.push([side * 5, 5, -2, HORN_TIP]);
     }
-    // Brow overhang — casts visual shadow above the eyes
-    const brow = box(6, 1.5, 2.8, ROBE);
-    brow.position.set(0, 3.2 * S, 0.5 * S);
-    headGroup.add(brow);
+    headGroup.add(buildMergedPart(cowlVox, ENTITY_VS, false));
+    headGroup.add(buildMergedPart(eyeVox, ENTITY_VS, true));
 
-    // Hood peak — 2-step taper (was 3-step; the extra tip pushed total height
-    // toward a "pencil point" silhouette without adding readable shape)
-    const PEAK = [[6, 2, 4.5], [4.5, 2, 3]];
-    for (let i = 0; i < PEAK.length; i++) {
-        const [pw, ph, pd] = PEAK[i];
-        const pk = box(pw, ph, pd, ROBE);
-        pk.position.y = (4 + i * 2) * S;
-        headGroup.add(pk);
+    // ── Wrought-iron Soul Lantern (replaces oversized cartoon scythe) ────────
+    const lanternGroup = new THREE.Group();
+    lanternGroup.position.set(5.2 * ENTITY_VS, 2.2 * ENTITY_VS, 1.5 * ENTITY_VS);
+    bodyGroup.add(lanternGroup);
+
+    const lanternFrameVox = [];
+    const lanternCoreVox  = [];
+    // Hanging chain / crook
+    for (let y = 0; y <= 2; y++) lanternFrameVox.push([0, y, 0, IRON]);
+    // Lantern cap & base + corner struts
+    for (let x = -1; x <= 1; x++) {
+        for (let z = -1; z <= 1; z++) {
+            lanternFrameVox.push([x, -1, z, IRON]);
+            lanternFrameVox.push([x, -4, z, IRON]);
+        }
     }
-
-    // Eyes — glowing red, inset behind brow
-    for (const ex of [-1.1, 1.1]) {
-        const eye = box(1.4, 1.6, 0.5, EYE, true);
-        eye.position.set(ex * S, 0.4 * S, 2.5 * S);
-        headGroup.add(eye);
+    for (const cx of [-1, 1]) {
+        for (const cz of [-1, 1]) {
+            lanternFrameVox.push([cx, -2, cz, IRON]);
+            lanternFrameVox.push([cx, -3, cz, IRON]);
+        }
     }
-    // Highlight dots
-    for (const hx of [-0.5, 1.7]) {
-        const hl = box(0.45, 0.45, 0.3, 0xffffff, true);
-        hl.position.set(hx * S, 0.95 * S, 2.6 * S);
-        headGroup.add(hl);
-    }
-    // Two golden fangs — much more skull personality than a single bar
-    for (const tx of [-0.8, 0.8]) {
-        const fang = box(0.9, 1.1, 0.5, TOOTH);
-        fang.position.set(tx * S, -2.3 * S, 2.5 * S);
-        headGroup.add(fang);
-    }
+    // Glowing crimson soul ember suspended inside the iron cage
+    lanternCoreVox.push([0, -2, 0, EMBER]);
+    lanternCoreVox.push([0, -3, 0, EMBER]);
 
-    // ── Scythe — blade arc sweeps ABOVE the head (dramatic silhouette) ────────
-    const scytheGroup = new THREE.Group();
-    scytheGroup.position.set(4 * S, 3.5 * S, 0);   // right hand, raised
-    // Pre-tilt: blade leans slightly outward & forward — natural carrying posture
-    scytheGroup.rotation.z = -0.25;
-    scytheGroup.rotation.y = 0.15;
-    bodyGroup.add(scytheGroup);
+    lanternGroup.add(buildMergedPart(lanternFrameVox, ENTITY_VS * 0.72, false));
+    const lanternCoreMesh = buildMergedPart(lanternCoreVox, ENTITY_VS * 0.78, true);
+    lanternGroup.add(lanternCoreMesh);
 
-    // Handle — 10 voxels, extends up and down from hand grip
-    const handle = new THREE.Mesh(
-        new THREE.BoxGeometry(0.9 * S, 10 * S, 0.9 * S),
-        new THREE.MeshLambertMaterial({ color: HANDLE }),
-    );
-    scytheGroup.add(handle);
-
-    // Blade — 8-point outer arc (clears head height for visual impact)
-    const bladeMat  = new THREE.MeshLambertMaterial({ color: BLADE });
-    const bladeDMat = new THREE.MeshLambertMaterial({ color: BLADED });
-    const bladePts = [
-        [0.0, 5.5], [0.8, 6.4], [1.8, 7.0], [2.8, 7.1],
-        [3.6, 6.7], [4.2, 5.8], [4.5, 4.7], [4.4, 3.6],
+    // ── Orbiting drifting ash motes below tattered hem ───────────────────────
+    const ashGroup = new THREE.Group();
+    ashGroup.position.y = -6.2 * ENTITY_VS;
+    bodyGroup.add(ashGroup);
+    const ashVox = [
+        [ 3.8,  0.0,  1.2, ASH_MOTE],
+        [-3.5, -0.8, -1.5, ASH_MOTE],
+        [ 1.2, -1.2, -3.6, EMBER],
+        [-1.8,  0.5,  3.4, ASH_MOTE],
     ];
-    for (const [bx, by] of bladePts) {
-        const bv = new THREE.Mesh(
-            new THREE.BoxGeometry(1.5 * S, 1.5 * S, 0.6 * S),
-            bladeMat,
-        );
-        bv.position.set(bx * S, by * S, 0);
-        scytheGroup.add(bv);
-    }
-    // Inner edge (darker) — 2-tone blade gives form and depth
-    const innerPts = [[0.9, 6.2], [1.9, 6.7], [2.8, 6.6], [3.6, 6.0], [4.1, 5.1]];
-    for (const [bx, by] of innerPts) {
-        const bv = new THREE.Mesh(
-            new THREE.BoxGeometry(0.9 * S, 0.9 * S, 0.5 * S),
-            bladeDMat,
-        );
-        bv.position.set(bx * S, by * S, 0.05 * S);
-        scytheGroup.add(bv);
-    }
+    ashGroup.add(buildMergedPart(ashVox, ENTITY_VS * 0.55, true));
 
-    // ── Animation ─────────────────────────────────────────────────────────────
+    // ── Stately hovering sentinel animation ──────────────────────────────────
     root.userData.updateAnim = (t) => {
-        // 1. Stately robe sway — heavy silhouette, slow and deliberate
-        //    No bodyGroup.position.y: world.js float already provides hover;
-        //    adding an independent bob created a double-bounce "bouncing block" feel.
-        bodyGroup.rotation.z = Math.sin(t * 0.70) * 0.12;
+        bodyGroup.rotation.z = Math.sin(t * 0.70) * 0.08;
 
-        // 2. Head: predatory stalking — slow survey, forward stalk lean
-        //    Counter-sway keeps the head visually stable as the body rocks
-        //    → reads as intentional posture, not just wobbling
-        headGroup.rotation.y = Math.sin(t * 0.45) * 0.18 + Math.sin(t * 1.3) * 0.05;
-        headGroup.rotation.x = -0.08 + Math.sin(t * 0.55) * 0.10;
-        headGroup.rotation.z = -bodyGroup.rotation.z * 0.6; // stabilise against body sway
+        headGroup.rotation.y = Math.sin(t * 0.42) * 0.16;
+        headGroup.rotation.x = -0.05 + Math.sin(t * 0.55) * 0.06;
+        headGroup.rotation.z = -bodyGroup.rotation.z * 0.6;
 
-        // 3. Scythe: wide reaping pendulum — the signature motion of death
-        //    ±0.45 rad arc (was ±0.18) reads clearly in top-down view as a sweep
-        scytheGroup.rotation.z = -0.35 + Math.sin(t * 1.1) * 0.45;
-        scytheGroup.rotation.y =  0.15 + Math.sin(t * 1.5) * 0.08;
+        // Gentle pendulum sway of the Soul Lantern + subtle ember breath
+        lanternGroup.rotation.z = Math.sin(t * 1.25) * 0.16;
+        lanternGroup.rotation.x = Math.cos(t * 0.95) * 0.10;
+        const pulse = 0.88 + 0.16 * Math.sin(t * 2.6);
+        lanternCoreMesh.scale.setScalar(pulse);
+
+        ashGroup.rotation.y = -t * 0.45;
+        ashGroup.position.y = -6.2 * ENTITY_VS + Math.sin(t * 1.4) * 0.3 * ENTITY_VS;
     };
-
-    // Slower than angel, phase π apart — they bob out of sync in the world
-    root.scale.setScalar(0.72);
 
     root.userData.roam = { tx: 8, tz: 6, speed: 1.0, phase: Math.PI };
     return root;
