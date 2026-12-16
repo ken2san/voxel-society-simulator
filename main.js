@@ -68,6 +68,9 @@ async function init() {
         // Cap HiDPI rendering so Retina screens do not quadruple the pixel workload
         // once the observed population becomes large.
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, _isMobile ? 1.0 : 1.25));
+        // Soft directional shadows on desktop; mobile keeps zero-cost rim/hemisphere + feathered contact blobs.
+        renderer.shadowMap.enabled = !_isMobile;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
         minimapCanvas.width = 96;
         minimapCanvas.height = 96;
@@ -114,10 +117,24 @@ async function init() {
 
         // Hemisphere fill (sky vs earthy ground bounce) + angled sun key + cool back/rim light.
         // Keeps top/+X/+Z/-X/-Z voxel planes distinct and separates silhouettes from the backdrop.
-        const ambientLight = new THREE.HemisphereLight(0xdff0ff, 0x665544, 0.52);
+        const ambientLight = new THREE.HemisphereLight(0xdff0ff, 0x9aa896, 0.58);
         scene.add(ambientLight);
         const directionalLight = new THREE.DirectionalLight(0xfff8ee, 0.92);
         directionalLight.position.set(16, 26, 9);
+        if (!_isMobile) {
+            directionalLight.castShadow = true;
+            directionalLight.shadow.mapSize.set(1024, 1024);
+            directionalLight.shadow.camera.near = 1;
+            directionalLight.shadow.camera.far = 65;
+            directionalLight.shadow.camera.left = -14;
+            directionalLight.shadow.camera.right = 14;
+            directionalLight.shadow.camera.top = 14;
+            directionalLight.shadow.camera.bottom = -14;
+            directionalLight.shadow.bias = -0.0005;
+            directionalLight.shadow.normalBias = 0.035;
+            directionalLight.shadow.intensity = 0.72;
+            directionalLight.shadow.camera.updateProjectionMatrix();
+        }
         scene.add(directionalLight);
         scene.add(directionalLight.target);
         const rimLight = new THREE.DirectionalLight(0xb8dcff, 0.50);

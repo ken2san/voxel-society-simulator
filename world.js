@@ -53,6 +53,94 @@ function simIO() {
     return getSimulationIO();
 }
 
+let _softContactShadowTex = null;
+
+function getSoftContactShadowTexture() {
+    if (_softContactShadowTex) return _softContactShadowTex;
+    if (typeof document === 'undefined') return null;
+    const size = 64;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    const half = size / 2;
+    const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+    grad.addColorStop(0.0,  'rgba(0, 0, 0, 1.0)');
+    grad.addColorStop(0.35, 'rgba(0, 0, 0, 0.65)');
+    grad.addColorStop(0.70, 'rgba(0, 0, 0, 0.20)');
+    grad.addColorStop(1.0,  'rgba(0, 0, 0, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.needsUpdate = true;
+    _softContactShadowTex = tex;
+    return _softContactShadowTex;
+}
+
+function applyMeshShadows(root, { cast = false, receive = true } = {}) {
+    if (!root?.traverse || !renderer?.shadowMap?.enabled) return;
+    root.traverse(obj => {
+        if (!obj?.isMesh) return;
+        const mat = obj.material;
+        const isBasic = !!mat?.isMeshBasicMaterial;
+        const isTransparent = !!mat?.transparent;
+        obj.castShadow = cast && !isBasic && !isTransparent;
+        // Skip transparent/DoubleSide meshes (e.g. crossed grass blades whose back-face
+        // normals flip to -Y and would self-shadow into the terrain under normalBias).
+        obj.receiveShadow = receive && !isBasic && !isTransparent;
+    });
+}
+
+function applyBlockShadowFlags(block, type) {
+    if (!block || !renderer?.shadowMap?.enabled) return;
+    // Terrain surface/subsurface blocks only receive shadows to keep the shadow pass lean
+    // and prevent grass-blade alpha quads from casting noisy silhouettes.
+    const isGround = !!(type?.isGrassBlock || type?.isDirtBlock);
+    applyMeshShadows(block, { cast: !isGround, receive: true });
+}
+
+function configureCrowdShadows(crowdRenderer) {
+    if (!crowdRenderer) return;
+    const shadowsEnabled = !!(renderer?.shadowMap?.enabled);
+    if (Array.isArray(crowdRenderer._groups)) {
+        for (const grp of crowdRenderer._groups) {
+            if (!grp?.im) continue;
+            grp.im.castShadow = shadowsEnabled;
+            grp.im.receiveShadow = shadowsEnabled;
+        }
+    }
+    const shadowMat = crowdRenderer._shadowIM?.material;
+    if (shadowMat) {
+        const tex = getSoftContactShadowTexture();
+        if (tex) {
+            shadowMat.map = tex;
+            shadowMat.needsUpdate = true;
+        }
+        // Subtle contact AO under feet on desktop (paired with real directional shadows);
+        // fuller feathered shadow on mobile where real-time shadow maps stay off.
+        shadowMat.opacity = shadowsEnabled ? 0.14 : 0.24;
+    }
+}
+
+function updateShadowCameraForActiveDistrict() {
+    if (!directionalLight) return;
+    const bounds = getDistrictBounds(activeDistrictIndex, districtMode);
+    const cx = bounds.centerX;
+    const cz = bounds.centerZ;
+    directionalLight.position.set(cx + 16, 26, cz + 9);
+    if (directionalLight.target?.position) {
+        directionalLight.target.position.set(cx, 2, cz);
+        directionalLight.target.updateMatrixWorld?.();
+    }
+    if (directionalLight.castShadow && directionalLight.shadow?.camera) {
+        directionalLight.shadow.camera.updateProjectionMatrix();
+        if (renderer?.shadowMap?.enabled) {
+            renderer.shadowMap.needsUpdate = true;
+        }
+    }
+}
+
 export function setWorldObjects(objs) {
     scene = objs.scene;
     camera = objs.camera;
@@ -64,11 +152,13 @@ export function setWorldObjects(objs) {
     gameCanvas = objs.gameCanvas;
     minimapCanvas = objs.minimapCanvas;
     minimapCtx = objs.minimapCtx;
+    updateShadowCameraForActiveDistrict();
     applyDistrictVisualization();
     emitDistrictChange();
     // Initialize instanced character renderer (browser only)
     if (scene && typeof window !== 'undefined') {
         window._instancedCharRenderer = simIO().createInstancedCharacterRenderer(scene, 300);
+        configureCrowdShadows(window._instancedCharRenderer);
     }
     // Selection ring: a flat circle on the ground that follows the selected character.
     // Uses layer 0 so it's always visible; positioned each frame in animate().
@@ -909,6 +999,7 @@ export function setDistrictMode(mode = 1) {
         // camera stays wherever it was, looking at empty space where the old
         // district used to be.
         focusCameraOnActiveDistrict();
+        updateShadowCameraForActiveDistrict();
         if (animate._birds) {
             const _b = getDistrictBounds(activeDistrictIndex, districtMode);
             animate._birds.recenter(_b.centerX, _b.centerZ);
@@ -931,6 +1022,7 @@ export function setActiveDistrict(index = 0) {
         // sub-region of one shared small world) — the camera must actually
         // travel to the newly-active district, not stay put.
         focusCameraOnActiveDistrict();
+        updateShadowCameraForActiveDistrict();
         if (animate._birds) {
             const _b = getDistrictBounds(activeDistrictIndex, districtMode);
             animate._birds.recenter(_b.centerX, _b.centerZ);
@@ -1198,6 +1290,7 @@ export function rebuildAllBlockVisuals() {
             if (!newBlock.userData) newBlock.userData = {};
             newBlock.userData.worldKey = key;
             newBlock.userData.blockTypeId = type.id;
+            applyBlockShadowFlags(newBlock, type);
             visualBlocks.set(key, newBlock);
             scene?.add?.(newBlock);
         } else {
@@ -1282,6 +1375,7 @@ function placeCampfires() {
         cf.position.set(x + 0.5, gy + 1.0, z + 0.5);
         cf.userData.gridPos = { x, y: gy, z };  // used for district visibility
         cf.visible = false;  // animate() controls visibility
+        applyMeshShadows(cf, { cast: false, receive: true });
         scene.add(cf);
         campfireObjects.push(cf);
         placed.push({ x, z });
@@ -1352,6 +1446,7 @@ function placeVillageWell() {
         const well = buildWellGroup(dx * 7 + dz * 3);
         well.position.set(wx + 0.5, gy + 1.0, wz + 0.5);
         well.userData.gridPos = { x: wx, y: gy, z: wz };
+        applyMeshShadows(well, { cast: true, receive: true });
         scene.add(well);
         wellObject = well;
         break;
@@ -1380,12 +1475,14 @@ function placeSpecialEntities() {
     const angel = buildAngelGroup();
     angel.position.set(midX + 0.5, 4, midZ + 3.5);
     angel.visible = false;
+    applyMeshShadows(angel, { cast: true, receive: true });
     scene.add(angel);
     specialEntities.angel = angel;
 
     const reaper = buildReaperGroup();
     reaper.position.set(midX - 2.5, 4, midZ + 0.5);
     reaper.visible = false;
+    applyMeshShadows(reaper, { cast: true, receive: true });
     scene.add(reaper);
     specialEntities.reaper = reaper;
 }
@@ -1533,6 +1630,7 @@ function buildAndRegisterBlockVisual(key, x, y, z, type) {
         if (!block.userData) block.userData = {};
         block.userData.worldKey = key;
         block.userData.blockTypeId = type.id;
+        applyBlockShadowFlags(block, type);
         visualBlocks.set(key, block);
         scene?.add?.(block);
     }
@@ -1718,9 +1816,18 @@ export function updateWorldLighting() {
     const isHeavyRain = _isRaining && _rainType === 'heavy';
     const rainKeyDim  = isHeavyRain ? 0.68 : (_isRaining ? 0.86 : 1.0);
 
-    if (directionalLight) directionalLight.intensity = dayFactor * 0.92 * rainKeyDim;
-    if (ambientLight) ambientLight.intensity = (0.24 + dayFactor * 0.28) * (isHeavyRain ? 0.85 : 1.0);
-    if (rimLight) rimLight.intensity = (0.34 + dayFactor * 0.16) * (isHeavyRain ? 0.85 : 1.0);
+    if (directionalLight) {
+        directionalLight.intensity = dayFactor * 0.92 * rainKeyDim;
+        if (directionalLight.castShadow && directionalLight.shadow) {
+            directionalLight.shadow.intensity = 0.72 * rainKeyDim;
+            // Skip shadow-map depth pass at night without toggling castShadow (avoids shader recompile).
+            if (renderer?.shadowMap?.enabled) {
+                renderer.shadowMap.autoUpdate = directionalLight.intensity > 0.01;
+            }
+        }
+    }
+    if (ambientLight) ambientLight.intensity = (0.28 + dayFactor * 0.30) * (isHeavyRain ? 0.85 : 1.0);
+    if (rimLight) rimLight.intensity = (0.38 + dayFactor * 0.24) * (isHeavyRain ? 0.85 : 1.0);
 
     const io = simIO();
 
@@ -1738,9 +1845,9 @@ export function updateWorldLighting() {
         updateWorldLighting._seasonSky = io.createColor(0);
         updateWorldLighting._seasonAmb = io.createColor(0);
         updateWorldLighting._seasonRim = io.createColor(0);
-        updateWorldLighting._nightRim = io.createColor(0x7aa4e8);
-        updateWorldLighting._nightGround = io.createColor(0x1e2236);
-        updateWorldLighting._dayGround = io.createColor(0x665544);
+        updateWorldLighting._nightRim = io.createColor(0x88b4f4);
+        updateWorldLighting._nightGround = io.createColor(0x647494);
+        updateWorldLighting._dayGround = io.createColor(0x9aa896);
     }
     const phase = (typeof window !== 'undefined' && window.currentSeasonInfo)
         ? window.currentSeasonInfo.phase : 0;
