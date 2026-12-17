@@ -1,6 +1,6 @@
 // --- 落下先が安全か（抜け出せるか）判定 ---
 
-import { worldData, BLOCK_TYPES, ITEM_TYPES, blockMaterials, gridSize, findGroundY, addBlock, removeBlock, spawnCharacter, maxHeight, pickDistrictMoveTargetForCharacter, forEachWorldKeyOfTypes, addDecompositionSite, camera, renderer } from './world.js';
+import { worldData, worldTime, BLOCK_TYPES, ITEM_TYPES, blockMaterials, gridSize, findGroundY, addBlock, removeBlock, spawnCharacter, maxHeight, pickDistrictMoveTargetForCharacter, forEachWorldKeyOfTypes, addDecompositionSite, camera, renderer } from './world.js';
 import { decideNextAction_rulebase } from './sim-core/AI_rulebase.js';
 import { decideNextAction_utility } from './sim-core/AI_utility.js';
 import { chooseClosestTarget, simpleNeedsPriority } from './character_ai.js';
@@ -787,6 +787,12 @@ class Character {
                 this.learn && this.learn({ type: 'ATE_FOOD', inDanger });
                 if (this._knownFoodSpots) this._knownFoodSpots.set(key, Date.now());
                 this.eatCount = (this.eatCount || 0) + 1;
+                if (this._foodSeekStartedAt != null) {
+                    const elapsed = Math.max(0, worldTime - this._foodSeekStartedAt);
+                    this._foodTripCount = (this._foodTripCount || 0) + 1;
+                    this._foodTripTimeSum = (this._foodTripTimeSum || 0) + elapsed;
+                    this._foodSeekStartedAt = null;
+                }
                 playSound('eat');
                 this.triggerMicroGesture('savor', 0.9, inDanger ? 1.1 : 0.95);
                 this.log(`Meal complete! eatCount=${this.eatCount}, hunger=${this.needs.hunger.toFixed(1)}`);
@@ -1314,6 +1320,15 @@ class Character {
             this._lastImportantActionTime = this._lastActionTime;
             this.log(`⚡ Setting important action: ${type} (protected for 1 second)`);
         }
+        // Write-only telemetry: mark start of a food-seeking trip in sim-seconds (worldTime).
+        if (type === 'COLLECT_FOOD') {
+            if (this._foodSeekStartedAt == null) this._foodSeekStartedAt = worldTime;
+        } else if (type !== 'EAT') {
+            if (this._foodSeekStartedAt != null) {
+                this._foodTripAbandonedCount = (this._foodTripAbandonedCount || 0) + 1;
+                this._foodSeekStartedAt = null;
+            }
+        }
 
         // 行動履歴を記録
         if (!this.actionHistory) this.actionHistory = [];
@@ -1563,15 +1578,41 @@ class Character {
 
     // --- Reservation utilities (global lightweight reservation system) ---
     // Reservations are stored in window.worldReservations as key -> { owner, ts, ttl }
+    static _reservationStats = { attempts: 0, fails: 0 };
+    static resetTelemetryStats(chars = null) {
+        Character._reservationStats = { attempts: 0, fails: 0 };
+        const list = Array.isArray(chars) ? chars : (typeof window !== 'undefined' && Array.isArray(window.characters) ? window.characters : []);
+        for (const c of list) {
+            if (!c) continue;
+            c._bfsCallCount = 0;
+            c._bfsNodesExpandedTotal = 0;
+            c._bfsBudgetHitCount = 0;
+            c._bfsPartialPathCount = 0;
+            c._totalBlockedRetries = 0;
+            c._totalReplans = 0;
+            c._foodSeekStartedAt = null;
+            c._foodTripCount = 0;
+            c._foodTripAbandonedCount = 0;
+            c._foodTripTimeSum = 0;
+            c._activeTrip = null;
+            c._wanderTripCount = 0;
+            c._wanderStraightnessSum = 0;
+            c._purposefulTripCount = 0;
+            c._purposefulStraightnessSum = 0;
+        }
+    }
+
     static reserveTarget(key, owner, ttl) {
         if (typeof window === 'undefined') return false;
         if (!window.worldReservations) window.worldReservations = new Map();
+        Character._reservationStats.attempts += 1;
         // allow runtime override of default TTL
         if (ttl === undefined) ttl = (typeof window !== 'undefined' && window.worldReservationTTL) ? window.worldReservationTTL : 3000;
         // cleanup expired before reserving
         Character.cleanupReservations();
         const existing = window.worldReservations.get(key);
         if (existing && (Date.now() - existing.ts) < (existing.ttl || 0) && existing.owner !== owner) {
+            Character._reservationStats.fails += 1;
             return false; // already reserved by someone else
         }
         window.worldReservations.set(key, { owner, ts: Date.now(), ttl });
@@ -2304,6 +2345,7 @@ class Character {
         // Greedy best-first search using Manhattan heuristic.
         const directDist = Math.abs(start.x - goal.x) + Math.abs(start.y - goal.y) + Math.abs(start.z - goal.z);
         if (directDist <= 1) return [goal];
+        this._bfsCallCount = (this._bfsCallCount || 0) + 1;
 
         const key = (p) => `${p.x},${p.y},${p.z}`;
         const parent = new Map();
@@ -2359,6 +2401,7 @@ class Character {
             if (node.h < bestH) { bestH = node.h; bestCandidate = cur; }
 
             if (cur.x === goal.x && cur.y === goal.y && cur.z === goal.z) {
+                this._bfsNodesExpandedTotal = (this._bfsNodesExpandedTotal || 0) + steps;
                 const path = [];
                 let c = cur;
                 while (c && (c.x !== start.x || c.y !== start.y || c.z !== start.z)) {
@@ -2396,7 +2439,12 @@ class Character {
         }
 
         // No path found: return best partial path toward goal
+        this._bfsNodesExpandedTotal = (this._bfsNodesExpandedTotal || 0) + steps;
+        if (steps >= maxStep) {
+            this._bfsBudgetHitCount = (this._bfsBudgetHitCount || 0) + 1;
+        }
         if (bestCandidate && (bestCandidate.x !== start.x || bestCandidate.y !== start.y || bestCandidate.z !== start.z)) {
+            this._bfsPartialPathCount = (this._bfsPartialPathCount || 0) + 1;
             const path = [];
             let c = bestCandidate;
             while (c && (c.x !== start.x || c.y !== start.y || c.z !== start.z)) {
@@ -5516,6 +5564,22 @@ class Character {
                             lowHunger: Number(this.needs?.hunger || 0) <= hungerEmergency,
                             lowEnergy: Number(this.needs?.energy || 0) <= energyEmergency,
                             stallLike: (Number(this.actionCooldown || 0) > maxActionCooldown) || (Number(this._microPauseTimer || 0) > 1.2)
+                        },
+                        movement: {
+                            effectiveSpeed: Number(this._lastEffectiveSpeed || 0),
+                            bfsCalls: Number(this._bfsCallCount || 0),
+                            bfsNodesExpanded: Number(this._bfsNodesExpandedTotal || 0),
+                            bfsBudgetHits: Number(this._bfsBudgetHitCount || 0),
+                            bfsPartialPaths: Number(this._bfsPartialPathCount || 0),
+                            blockedRetries: Number(this._totalBlockedRetries || 0),
+                            replans: Number(this._totalReplans || 0),
+                            foodTrips: Number(this._foodTripCount || 0),
+                            foodTripsAbandoned: Number(this._foodTripAbandonedCount || 0),
+                            foodTripTimeSum: Number(this._foodTripTimeSum || 0),
+                            wanderTrips: Number(this._wanderTripCount || 0),
+                            wanderStraightnessSum: Number(this._wanderStraightnessSum || 0),
+                            purposefulTrips: Number(this._purposefulTripCount || 0),
+                            purposefulStraightnessSum: Number(this._purposefulStraightnessSum || 0)
                         }
                     });
                     this._telemetryNextAt = now + Math.max(200, intervalMs);
@@ -5812,6 +5876,37 @@ class Character {
         return false;
     }
 
+    // Write-only per-path-segment straightness telemetry (Euclidean displacement / Euclidean path length
+    // so cardinal and diagonal straight walks both score 1.0 without directional bias).
+    _beginMovementTripTelemetry() {
+        this._finishMovementTripTelemetry();
+        if (!this.gridPos) return;
+        this._activeTrip = {
+            actionType: this.action?.type || 'NONE',
+            startPos: { x: this.gridPos.x, y: this.gridPos.y, z: this.gridPos.z },
+            steps: 0,
+            pathDist: 0
+        };
+    }
+
+    _finishMovementTripTelemetry() {
+        const trip = this._activeTrip;
+        if (!trip) return;
+        this._activeTrip = null;
+        if (trip.steps < 2 || trip.pathDist <= 0 || !this.gridPos) return;
+        const dx = this.gridPos.x - trip.startPos.x;
+        const dy = this.gridPos.y - trip.startPos.y;
+        const dz = this.gridPos.z - trip.startPos.z;
+        const ratio = Math.min(1, Math.hypot(dx, dy, dz) / trip.pathDist);
+        if (trip.actionType === 'WANDER') {
+            this._wanderTripCount = (this._wanderTripCount || 0) + 1;
+            this._wanderStraightnessSum = (this._wanderStraightnessSum || 0) + ratio;
+        } else if (trip.actionType && trip.actionType !== 'NONE') {
+            this._purposefulTripCount = (this._purposefulTripCount || 0) + 1;
+            this._purposefulStraightnessSum = (this._purposefulStraightnessSum || 0) + ratio;
+        }
+    }
+
     updateMovement(deltaTime) {
         // this.log('updateMovement', { targetPos: this.targetPos, gridPos: this.gridPos }); // コメントアウト
         if (!this.targetPos) { this.state = 'idle'; return; }
@@ -5878,6 +5973,7 @@ class Character {
             // If we obtained a valid path, reset invalidation counter
             if (this.path && this.path.length > 0 && this.validatePath(this.path, { ignoreOccupied: ignoreDynamicOccupancy })) {
                 this._pathInvalidationCount = 0;
+                this._beginMovementTripTelemetry();
             }
 
             if (!this.path || this.path.length === 0 || !this.validatePath(this.path, { ignoreOccupied: ignoreDynamicOccupancy })) {
@@ -6150,6 +6246,7 @@ class Character {
             } else {
                 // Temporary congestion: wait briefly before giving up to avoid stop-jitter.
                 this._blockedRetryCount += 1;
+                this._totalBlockedRetries = (this._totalBlockedRetries || 0) + 1;
                 this._microPauseTimer = Math.max(this._microPauseTimer || 0, 0.12 + Math.random() * 0.18);
                 const blockedRetryLimit = ignoreDynamicOccupancy ? 12 : 6;
                 if (this._blockedRetryCount < blockedRetryLimit) {
@@ -6157,6 +6254,7 @@ class Character {
                 }
                 // Prolonged block: try an alternate food approach before giving up.
                 if (ignoreDynamicOccupancy && this.tryRetargetFoodApproach && this.tryRetargetFoodApproach()) {
+                    this._totalReplans = (this._totalReplans || 0) + 1;
                     return;
                 }
                 this.releaseReservedSidestep && this.releaseReservedSidestep();
@@ -6172,6 +6270,7 @@ class Character {
         if (this._pathWorldStamp !== undefined && this._pathWorldStamp === currentWorldStamp) {
             if (!this.validatePath(this.path, { ignoreOccupied: ignoreDynamicOccupancy })) {
                 this.log('Path invalidated mid-move, clearing and will recompute');
+                this._totalReplans = (this._totalReplans || 0) + 1;
                 this.releaseReservedSidestep && this.releaseReservedSidestep();
                 this.clearNavigationState({ clearTarget: false });
             } else {
@@ -6181,6 +6280,7 @@ class Character {
             // world changed since path was computed -> be conservative: revalidate fully
             if (!this.validatePath(this.path, { ignoreOccupied: ignoreDynamicOccupancy })) {
                 this.log('World changed since path computed; path invalid, clearing');
+                this._totalReplans = (this._totalReplans || 0) + 1;
                 this.releaseReservedSidestep && this.releaseReservedSidestep();
                 this.clearNavigationState({ clearTarget: false });
             }
@@ -6246,6 +6346,7 @@ class Character {
     const aging = this.getAgingProfile ? this.getAgingProfile() : { mobilityMul: 1.0 };
     const pregnancyMovementSpeedMultiplier = (typeof window !== 'undefined' && window.pregnancyMovementSpeedMultiplier !== undefined) ? Number(window.pregnancyMovementSpeedMultiplier) : 0.75;
     const effectiveSpeed = (this.movementSpeed || 1.0) * (this._speedMultiplier || 1.0) * (aging.mobilityMul || 1.0) * (this._pregnant ? pregnancyMovementSpeedMultiplier : 1.0);
+    this._lastEffectiveSpeed = effectiveSpeed;
     const moveDistance = effectiveSpeed * deltaTime;
         if (direction.length() < moveDistance) {
             // 移動実行前の最終当たり判定チェック
@@ -6254,9 +6355,11 @@ class Character {
                 this.log(`Movement blocked: ${moveCheck.reason} at target position:`, next);
                 // Transient block should not immediately collapse movement state.
                 this._blockedRetryCount += 1;
+                this._totalBlockedRetries = (this._totalBlockedRetries || 0) + 1;
                 this._microPauseTimer = Math.max(this._microPauseTimer || 0, 0.1 + Math.random() * 0.2);
                 if (this._blockedRetryCount >= 4) {
                     if (ignoreDynamicOccupancy && this.tryRetargetFoodApproach && this.tryRetargetFoodApproach()) {
+                        this._totalReplans = (this._totalReplans || 0) + 1;
                         return;
                     }
                     this.clearNavigationState({ clearTarget: false, resetBlockedRetry: true });
@@ -6272,7 +6375,13 @@ class Character {
             this._blockedRetryCount = 0;
             // --- ここで移動距離を加算 ---
             const dist = Math.abs(prevGridPos.x - next.x) + Math.abs(prevGridPos.y - next.y) + Math.abs(prevGridPos.z - next.z);
-            if (dist > 0) this.moveDistance += dist;
+            if (dist > 0) {
+                this.moveDistance += dist;
+                if (this._activeTrip) {
+                    this._activeTrip.steps += 1;
+                    this._activeTrip.pathDist += Math.hypot(next.x - prevGridPos.x, next.y - prevGridPos.y, next.z - prevGridPos.z);
+                }
+            }
             this.path.shift();
             // If we moved into a reserved sidestep position we held, clear that reservation now
             if (this._reservedSidestepKey) {
@@ -6282,6 +6391,7 @@ class Character {
                 }
             }
             if (this.path.length === 0) {
+                this._finishMovementTripTelemetry();
                 // arrived: short thinking pause before action to feel alive
                 this._arrivalDelay = 0.12 + Math.random() * 0.22; // 120-340ms
                 return;
@@ -6335,6 +6445,7 @@ class Character {
                     return;
                 }
                 this._blockedRetryCount += 1;
+                this._totalBlockedRetries = (this._totalBlockedRetries || 0) + 1;
                 this._microPauseTimer = Math.max(this._microPauseTimer || 0, 0.08 + Math.random() * 0.16);
                 if (this._blockedRetryCount >= 4) {
                     this.log(`Movement segment blocked: ${traverse.reason}`, traverse.at || {});

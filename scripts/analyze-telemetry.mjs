@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import { computeCohortTraitStats, computeMovementBaseline, TRAIT_KEYS } from '../sim-core/telemetry-samples.js';
 
 function usage() {
   console.log('Usage: node scripts/analyze-telemetry.mjs <telemetry.json>');
@@ -440,4 +441,47 @@ console.log('\nHint: If avgLowEnergyRatio is high and avgWanderRatio is high tog
   } else {
     console.log('\n[biology] no biology samples found — run a newer sim (character.js r4b35e8c+)');
   }
+}
+
+// --- Stage 0: Cohort trait statistics (by generation) ---
+{
+  const profilesForTraits = [];
+  for (const [id, arr] of byId.entries()) {
+    const firstWithPersonality = arr.find(s => s.personality);
+    if (!firstWithPersonality) continue;
+    profilesForTraits.push({
+      id,
+      generation: arr[0]?.generation ?? 0,
+      personality: firstWithPersonality.personality,
+    });
+  }
+  const cohorts = computeCohortTraitStats(profilesForTraits);
+  if (cohorts.length > 0) {
+    console.log('\n=== Cohort Trait Stats (mean ± var by generation) ===');
+    for (const c of cohorts) {
+      const parts = TRAIT_KEYS.map(k => {
+        const t = c.traits[k];
+        return `${k.slice(0, 4)}=${t?.mean != null ? t.mean.toFixed(2) : '-'}(v=${t?.variance != null ? t.variance.toFixed(3) : '-'})`;
+      });
+      console.log(`  gen${c.generation} (n=${c.count}): ${parts.join(' | ')}`);
+    }
+  }
+}
+
+// --- Stage 0: Movement & Phase 1 stability baseline ---
+{
+  const worldSamples = Array.isArray(payload.worldSamples) ? payload.worldSamples : [];
+  const durationSec = Math.max(1, Math.round((Number(meta.durationMs) || 0) / 1000));
+  const mb = computeMovementBaseline({ samples, worldSamples, events, durationSec });
+  console.log('\n=== Movement & Phase 1 Baseline ===');
+  console.log(`  bfsCallsTotal: ${mb.bfsCallsTotal ?? '-'} | nodesExpandedPerBfsPath: ${mb.nodesExpandedPerBfsPath ?? '-'} | budgetHitRate(partialPath): ${mb.bfsBudgetHitRate != null ? pct(mb.bfsBudgetHitRate) : '-'} | noGoalRate: ${mb.bfsNoGoalRate != null ? pct(mb.bfsNoGoalRate) : '-'}`);
+  console.log(`  blockedRetriesPerMin: ${mb.blockedRetriesPerMin ?? '-'} (total=${mb.blockedRetriesTotal ?? '-'}) | replansPerMin: ${mb.replansPerMin ?? '-'} (total=${mb.replansTotal ?? '-'})`);
+  console.log(`  stallCount: ${mb.stallCount} | stallRecoveredCount: ${mb.stallRecoveredCount}`);
+  console.log(`  reservationFailRate: ${mb.reservationFailRate != null ? pct(mb.reservationFailRate) : '-'} (${mb.reservationFails ?? '-'}/${mb.reservationAttempts ?? '-'})`);
+  console.log(`  timeToFoodSec (completed): ${mb.timeToFoodSec ?? '-'} (completed=${mb.foodTripsTotal ?? '-'}, abandoned=${mb.foodTripsAbandoned ?? '-'})`);
+  console.log(`  avgSpeedByStage: child=${mb.avgSpeedByStage.child ?? '-'} young=${mb.avgSpeedByStage.young ?? '-'} adult=${mb.avgSpeedByStage.adult ?? '-'} elder=${mb.avgSpeedByStage.elder ?? '-'}`);
+  console.log(`  avgSpeedByNeedBand: critical=${mb.avgSpeedByNeedBand.critical ?? '-'} low=${mb.avgSpeedByNeedBand.low ?? '-'} comfortable=${mb.avgSpeedByNeedBand.comfortable ?? '-'}`);
+  console.log(`  meanNearestNeighborDist: ally=${mb.meanNearestNeighborDist.ally ?? '-'} nonAlly=${mb.meanNearestNeighborDist.nonAlly ?? '-'}`);
+  console.log(`  groupSpatialDispersion: ${mb.groupSpatialDispersion ?? '-'}`);
+  console.log(`  pathStraightnessRatio (per segment): WANDER=${mb.pathStraightnessRatio.wander ?? '-'} (n=${mb.pathStraightnessRatio.wanderTrips}) | purposeful=${mb.pathStraightnessRatio.purposeful ?? '-'} (n=${mb.pathStraightnessRatio.purposefulTrips})`);
 }

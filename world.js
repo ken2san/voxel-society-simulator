@@ -10,6 +10,7 @@ import { buildCampfireGroup } from './sim-core/campfire-renderer.js';
 import { buildWellGroup } from './sim-core/well-renderer.js';
 import { buildAngelGroup, buildReaperGroup } from './sim-core/special-entities.js';
 import { playSound, updateAmbience } from './sim-core/sound-system.js';
+import { buildWorldSample } from './sim-core/telemetry-samples.js';
 
 // Function to remove all character 3D objects from scene
 export function removeAllCharacterObjects() {
@@ -257,6 +258,9 @@ export const maxHeight = 10;
 export const clock = simIO().createClock();
 export const characters = [];
 export let worldTime = 0;
+export function setWorldTime(t) {
+    worldTime = Number(t) || 0;
+}
 export const DAY_DURATION = 120;  // fallback constant (use getDayDuration() at runtime)
 
 // Returns the current day duration in seconds, respecting the sidebar override.
@@ -2453,133 +2457,23 @@ export function animate() {
             animate._lastChronStarving = _starvRate;
         }
 
-        // --- World-level telemetry snapshot (1s tick) ---
+        // --- World-level telemetry snapshot (1s tick, shared browser + headless builder) ---
         if (typeof window !== 'undefined' && window.simTestMode && window.__simTelemetry && typeof window.__simTelemetry.addWorldSample === 'function') {
-            // Count fruit blocks (BLOCK_TYPES.FRUIT.id === 4)
-            let _fruitCount = 0;
-            worldData.forEach(v => { if (v === 4) _fruitCount++; });
-
-            const _chars = Array.isArray(window.characters) ? window.characters : [];
-            const _alive = _chars.filter(c => c && c.state !== 'dead');
-            const _groups = new Set(_alive.map(c => c.groupId).filter(Boolean));
-            const _isolated = _alive.filter(c => !c.groupId).length;
-            const _stageMix = { child: 0, young: 0, adult: 0, elder: 0 };
-            for (const c of _alive) {
-                const stage = c.getLifeStage ? c.getLifeStage() : (c.isChild ? 'child' : 'adult');
-                if (_stageMix[stage] !== undefined) _stageMix[stage] += 1;
-            }
-            const _conflictPairs = (() => {
-                let cnt = 0;
-                for (const c of _alive) { if (c._nearEnemy) cnt++; }
-                return Math.round(cnt / 2); // each pair counted twice
-            })();
-            const _needsAvg = (() => {
-                if (_alive.length === 0) return { hunger: 0, energy: 0, safety: 0, social: 0 };
-                const sum = { hunger: 0, energy: 0, safety: 0, social: 0 };
-                for (const c of _alive) {
-                    sum.hunger += c.needs?.hunger || 0;
-                    sum.energy += c.needs?.energy || 0;
-                    sum.safety += c.needs?.safety || 0;
-                    sum.social += c.needs?.social || 0;
-                }
-                const n = _alive.length;
-                return { hunger: +(sum.hunger/n).toFixed(1), energy: +(sum.energy/n).toFixed(1), safety: +(sum.safety/n).toFixed(1), social: +(sum.social/n).toFixed(1) };
-            })();
-            const _socialTrends = (() => {
-                if (_alive.length === 0) {
-                    return {
-                        avgRelationships: 0,
-                        avgAffinity: 0,
-                        bondedChars: 0,
-                        bondedRate: 0,
-                        allyChars: 0,
-                        alliesRate: 0,
-                        nearbySupportChars: 0,
-                        nearbySupportRate: 0
-                    };
-                }
-                const _allyThreshold = (typeof window !== 'undefined' && window.allyAffinityThreshold !== undefined) ? Number(window.allyAffinityThreshold) : 60;
-                const _bondedThreshold = (typeof window !== 'undefined' && window.bondedAffinityThreshold !== undefined) ? Number(window.bondedAffinityThreshold) : 80;
-                const _nearbyRadius = (typeof window !== 'undefined' && window.nearbySupportRadius !== undefined) ? Number(window.nearbySupportRadius) : 3;
-                const _aliveById = new Map(_alive.map(c => [String(c?.id), c]));
-                let _relationshipTotal = 0;
-                let _avgAffinityTotal = 0;
-                let _bondedChars = 0;
-                let _allyChars = 0;
-                let _nearbyChars = 0;
-
-                for (const c of _alive) {
-                    const _entries = c?.relationships instanceof Map ? Array.from(c.relationships.entries()) : [];
-                    const _affinityValues = _entries
-                        .map(([, rawAffinity]) => Number(rawAffinity))
-                        .filter(Number.isFinite);
-                    _relationshipTotal += _affinityValues.length;
-                    _avgAffinityTotal += _affinityValues.length
-                        ? (_affinityValues.reduce((sum, value) => sum + value, 0) / _affinityValues.length)
-                        : 0;
-
-                    let _hasBonded = false;
-                    let _hasAlly = false;
-                    let _hasNearby = false;
-
-                    for (const [otherId, rawAffinity] of _entries) {
-                        const _affinity = Number(rawAffinity || 0);
-                        if (_affinity >= _bondedThreshold) _hasBonded = true;
-                        if (_affinity >= _allyThreshold) {
-                            _hasAlly = true;
-                            const _other = _aliveById.get(String(otherId));
-                            if (!_hasNearby && c?.gridPos && _other?.gridPos) {
-                                const _dist = Math.abs(c.gridPos.x - _other.gridPos.x) + Math.abs(c.gridPos.y - _other.gridPos.y) + Math.abs(c.gridPos.z - _other.gridPos.z);
-                                if (_dist <= _nearbyRadius) _hasNearby = true;
-                            }
-                        }
-                    }
-
-                    if (_hasBonded) _bondedChars += 1;
-                    if (_hasAlly) _allyChars += 1;
-                    if (_hasNearby) _nearbyChars += 1;
-                }
-
-                const _n = Math.max(1, _alive.length);
-                return {
-                    avgRelationships: +(_relationshipTotal / _n).toFixed(2),
-                    avgAffinity: +(_avgAffinityTotal / _n).toFixed(2),
-                    bondedChars: _bondedChars,
-                    bondedRate: +(_bondedChars / _n).toFixed(3),
-                    allyChars: _allyChars,
-                    alliesRate: +(_allyChars / _n).toFixed(3),
-                    nearbySupportChars: _nearbyChars,
-                    nearbySupportRate: +(_nearbyChars / _n).toFixed(3)
-                };
-            })();
-            const _prevDistrictState = animate._districtTelemetryState instanceof Map ? animate._districtTelemetryState : new Map();
-            const _districts = getDistrictSummaries(_chars, _prevDistrictState);
-            const _nextDistrictState = new Map();
-            for (const c of _chars) {
-                if (!c?.gridPos) continue;
-                _nextDistrictState.set(c.id, {
-                    districtIndex: getDistrictIndexForPosition(c.gridPos, districtMode),
-                    alive: c.state !== 'dead'
-                });
-            }
-            animate._districtTelemetryState = _nextDistrictState;
-
-            window.__simTelemetry.addWorldSample({
-                t: Date.now(),
-                fruitCount: _fruitCount,
-                season: { name: _name, multiplier: +Math.max(0, _mul).toFixed(3), phase: +_phase.toFixed(3) },
-                pop: _alive.length,
-                groups: _groups.size,
-                isolated: _isolated,
-                stageMix: _stageMix,
-                conflictPairs: _conflictPairs,
-                avgNeeds: _needsAvg,
-                socialTrends: _socialTrends,
+            const { sample, nextDistrictState } = buildWorldSample({
+                now: Date.now(),
+                worldData,
+                characters: Array.isArray(window.characters) ? window.characters : [],
                 districtMode,
                 activeDistrictIndex,
-                activeDistrict: _districts[activeDistrictIndex] ?? null,
-                districts: _districts
+                prevDistrictState: animate._districtTelemetryState,
+                getDistrictSummaries,
+                getDistrictIndexForPosition,
+                seasonInfo: { name: _name, multiplier: _mul, phase: _phase },
+                reservationStats: Character._reservationStats,
+                windowConfig: window,
             });
+            animate._districtTelemetryState = nextDistrictState;
+            window.__simTelemetry.addWorldSample(sample);
         }
     }
 

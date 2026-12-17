@@ -6,6 +6,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { setSimulationIO } from './sim-core/interfaces.js';
 import { createThreeSimulationIO } from './sim-core/browser-io.js';
 import { playSound } from './sim-core/sound-system.js';
+import { compactCharacterSample } from './sim-core/telemetry-samples.js';
 
 // --- Global variables, Three.js initialization, UI events, loops, etc. ---
 
@@ -1022,80 +1023,8 @@ window.__simTelemetry = {
             return;
         }
         if (!this._profiledIds) this._profiledIds = new Set();
-        const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
-        const compact = {
-            t: sample.t,
-            id: sample.id,
-            state: sample.state,
-            action: sample.action || null,
-            groupId: sample.groupId || null,
-            generation: Number(sample.generation || 0),
-            isChild: !!sample.isChild,
-            lifeStage: sample.lifeStage ?? (sample.isChild ? 'child' : 'adult'),
-            age: round2(sample.age),
-            lifespan: Number(sample.lifespan || 0),
-            lifeRatio: round2(sample.lifeRatio),
-            pos: sample.pos ? {
-                x: Number(sample.pos.x || 0),
-                y: Number(sample.pos.y || 0),
-                z: Number(sample.pos.z || 0)
-            } : undefined,
-            target: sample.target ? {
-                x: Number(sample.target.x || 0),
-                y: Number(sample.target.y || 0),
-                z: Number(sample.target.z || 0)
-            } : null,
-            pathLen: Number(sample.pathLen || 0),
-            actionCooldown: round2(sample.actionCooldown),
-            microPause: round2(sample.microPause),
-            blockedRetry: Number(sample.blockedRetry || 0),
-            bfsFailCount: Number(sample.bfsFailCount || 0),
-            moveDistance: round2(sample.moveDistance),
-            nearEnemy: !!sample.nearEnemy,
-            needs: sample.needs ? {
-                hunger: round2(sample.needs.hunger),
-                energy: round2(sample.needs.energy),
-                safety: round2(sample.needs.safety),
-                social: round2(sample.needs.social)
-            } : undefined,
-            social: sample.social ? {
-                relationshipCount: Number(sample.social.relationshipCount || 0),
-                avgAffinity: round2(sample.social.avgAffinity),
-                groupSize: Number(sample.social.groupSize || 1),
-                bondedCount: Number(sample.social.bondedCount || 0),
-                allyCount: Number(sample.social.allyCount || 0),
-                nearbySupport: Number(sample.social.nearbySupport || 0),
-                supportScore: round2(sample.social.supportScore)
-            } : undefined,
-            home: sample.home ? {
-                hasHome: !!sample.home.hasHome,
-                distance: sample.home.distance != null ? Number(sample.home.distance) : null
-            } : undefined,
-            inventory: sample.inventory ? {
-                count: Number(sample.inventory.count || 0),
-                hasTool: !!sample.inventory.hasTool,
-                hasWood: !!sample.inventory.hasWood
-            } : undefined,
-            decisionPressure: sample.decisionPressure ? {
-                lowHunger: !!sample.decisionPressure.lowHunger,
-                lowEnergy: !!sample.decisionPressure.lowEnergy,
-                stallLike: !!sample.decisionPressure.stallLike
-            } : undefined,
-            foodSeekFailed: !!sample.foodSeekFailed,
-            foodSeekBlocked: !!sample.foodSeekBlocked,
-        };
-        if (!this._profiledIds.has(compact.id) && sample.personality) {
-            compact.personality = {
-                bravery: round2(sample.personality.bravery),
-                diligence: round2(sample.personality.diligence),
-                sociality: round2(sample.personality.sociality),
-                curiosity: round2(sample.personality.curiosity),
-                resourcefulness: round2(sample.personality.resourcefulness),
-                resilience: round2(sample.personality.resilience)
-            };
-            this._profiledIds.add(compact.id);
-        }
-        this.samples.push(compact);
+        const compact = compactCharacterSample(sample, this._profiledIds);
+        if (compact) this.samples.push(compact);
     },
     addWorldSample(sample) {
         if (!sample) return;
@@ -1289,6 +1218,7 @@ window.__simTelemetry = {
         this.archivedMeta = null;
         this.counters = { droppedSamples: 0, droppedEvents: 0 };
         this._profiledIds = new Set();
+        Character.resetTelemetryStats?.();
     }
 };
 

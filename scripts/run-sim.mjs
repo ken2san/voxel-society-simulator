@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { setSimulationIO, createHeadlessSimulationIO } from '../sim-core/interfaces.js';
+import { compactCharacterSample, buildWorldSample } from '../sim-core/telemetry-samples.js';
 
 function usage() {
     console.log(`Usage: npm run sim -- [options]\n\nExamples:\n  npm run sim -- --minutes=5 --districtMode=4 --population=48 --out=telemetry/d4-p48.json\n  npm run sim -- --ticks=1200 --population=12 --set=initialAgeMaxRatio=0.4 --set=pairReproductionCooldownSeconds=18\n  npm run sim -- --config=sim-settings.workspace.json --minutes=5 --districtMode=4 --population=48\n`);
@@ -153,7 +154,9 @@ function createTelemetryRuntime(windowRef) {
                 this.counters.droppedSamples++;
                 return;
             }
-            this.samples.push(sample);
+            if (!this._profiledIds) this._profiledIds = new Set();
+            const compact = compactCharacterSample(sample, this._profiledIds);
+            if (compact) this.samples.push(compact);
         },
         addWorldSample(sample) {
             if (!sample) return;
@@ -238,7 +241,11 @@ function createTelemetryRuntime(windowRef) {
             this.samples = [];
             this.worldSamples = [];
             this.events = [];
+            this._profiledIds = new Set();
             this.counters = { droppedSamples: 0, droppedEvents: 0 };
+            if (typeof windowRef.__resetCharacterTelemetryStats === 'function') {
+                windowRef.__resetCharacterTelemetryStats();
+            }
         }
     };
 
@@ -381,6 +388,7 @@ const {
     getDistrictIndexForPosition,
     tickFruitRegen,
     tickCurioRegen,
+    setWorldTime,
 } = worldModule;
 
 const { Character } = characterModule;
@@ -404,6 +412,7 @@ globalThis.window = {
 };
 
 createTelemetryRuntime(globalThis.window);
+globalThis.window.__resetCharacterTelemetryStats = () => Character.resetTelemetryStats?.();
 applySettings(globalThis.window, options.settings);
 globalThis.window.resetPopulationStats(population);
 globalThis.window.startTelemetryTest({ sampleIntervalMs, maxSamples, maxEvents });
@@ -458,6 +467,7 @@ for (let tick = 0; tick < options.ticks; tick++) {
 
     simulatedNow += options.dt * 1000;
     simTime += options.dt;
+    if (typeof setWorldTime === 'function') setWorldTime(simTime);
 
     // Advance seasonal info so tickFruitRegen applies the same seasonal multiplier
     // as the browser animate() loop. Without this, CLI always uses full spawn rate
@@ -482,38 +492,21 @@ for (let tick = 0; tick < options.ticks; tick++) {
     if (typeof tickCurioRegen === 'function') tickCurioRegen(options.dt);
 
     if (simulatedNow >= nextWorldSampleMs) {
-        const alive = characters.filter(char => char && char.state !== 'dead');
-        const stageMix = { child: 0, young: 0, adult: 0, elder: 0 };
-        for (const char of alive) {
-            const stage = char?.getLifeStage ? char.getLifeStage() : (char?.isChild ? 'child' : 'adult');
-            if (stageMix[stage] !== undefined) stageMix[stage] += 1;
-        }
-        const districts = typeof getDistrictSummaries === 'function'
-            ? getDistrictSummaries(characters, prevDistrictState)
-            : [];
-        const nextDistrictState = new Map();
-        for (const char of characters) {
-            if (!char?.gridPos) continue;
-            nextDistrictState.set(char.id, {
-                districtIndex: typeof getDistrictIndexForPosition === 'function' ? getDistrictIndexForPosition(char.gridPos, districtMode) : 0,
-                alive: char.state !== 'dead'
-            });
-        }
-        prevDistrictState = nextDistrictState;
-
-        let fruitCount = 0;
-        worldData.forEach(v => { if (v === 4) fruitCount++; });
-
-        globalThis.window.__simTelemetry.addWorldSample({
-            t: Date.now(),
-            fruitCount,
-            pop: alive.length,
-            stageMix,
+        const { sample, nextDistrictState } = buildWorldSample({
+            now: Date.now(),
+            worldData,
+            characters,
             districtMode,
             activeDistrictIndex,
-            activeDistrict: districts[activeDistrictIndex] ?? null,
-            districts,
+            prevDistrictState,
+            getDistrictSummaries,
+            getDistrictIndexForPosition,
+            seasonInfo: globalThis.window.currentSeasonInfo,
+            reservationStats: Character._reservationStats,
+            windowConfig: globalThis.window,
         });
+        prevDistrictState = nextDistrictState;
+        globalThis.window.__simTelemetry.addWorldSample(sample);
         nextWorldSampleMs += sampleIntervalMs;
     }
 }
