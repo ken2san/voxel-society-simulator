@@ -16,6 +16,20 @@ export const TRAIT_KEYS = [
     'resilience',
 ];
 
+export const HABIT_KEYS = [
+    'forage',
+    'rest',
+    'social',
+    'explore',
+];
+
+export const BUILDING_STYLES = [
+    'social',
+    'forage',
+    'explore',
+    'rest',
+];
+
 function round2(v) {
     return Math.round((Number(v) || 0) * 100) / 100;
 }
@@ -132,6 +146,17 @@ export function compactCharacterSample(sample, profiledIds = null) {
         };
     }
 
+    if (sample.culture) {
+        const c = sample.culture;
+        compact.culture = {
+            forage: round3(c.forage),
+            rest: round3(c.rest),
+            social: round3(c.social),
+            explore: round3(c.explore),
+            imitations: Number(c.imitations || 0),
+        };
+    }
+
     const shouldAttachPersonality = sample.personality
         && (!profiledIds || !profiledIds.has(compact.id));
     if (shouldAttachPersonality) {
@@ -157,6 +182,7 @@ export function compactCharacterSample(sample, profiledIds = null) {
 export function buildWorldSample({
     now = Date.now(),
     worldData,
+    houseRecords = null,
     characters = [],
     districtMode = 1,
     activeDistrictIndex = 0,
@@ -345,6 +371,162 @@ export function buildWorldSample({
         reservationFails: Number(reservationStats?.fails || 0),
     };
 
+    // ── E1 Cultural habit & emergent building style snapshot ─────────────────
+    // Measures spatial cultural clustering (local neighbor vs distant habit L2),
+    // inter-district cultural divergence, and build-time house style counts.
+    const habitSum = { forage: 0, rest: 0, social: 0, explore: 0 };
+    const districtHabits = new Map();
+    const aliveWithHabits = [];
+    for (const c of alive) {
+        const h = c?.adaptiveTendencies;
+        if (!h) continue;
+        const vec = {
+            forage: Number(h.forage) || 0,
+            rest: Number(h.rest) || 0,
+            social: Number(h.social) || 0,
+            explore: Number(h.explore) || 0,
+        };
+        for (const k of HABIT_KEYS) habitSum[k] += vec[k];
+        const dIdx = (typeof getDistrictIndexForPosition === 'function' && c?.gridPos)
+            ? getDistrictIndexForPosition(c.gridPos, districtMode)
+            : 0;
+        if (!districtHabits.has(dIdx)) districtHabits.set(dIdx, []);
+        districtHabits.get(dIdx).push(vec);
+        aliveWithHabits.push({ pos: c.gridPos || null, vec, dIdx });
+    }
+    const nHabits = aliveWithHabits.length;
+    const globalMean = {};
+    const globalVariance = {};
+    for (const k of HABIT_KEYS) {
+        const m = nHabits > 0 ? habitSum[k] / nHabits : 0;
+        globalMean[k] = round3(m);
+        if (nHabits > 0) {
+            let sq = 0;
+            for (const entry of aliveWithHabits) {
+                const diff = entry.vec[k] - m;
+                sq += diff * diff;
+            }
+            globalVariance[k] = round3(sq / nHabits);
+        } else {
+            globalVariance[k] = 0;
+        }
+    }
+
+    const vecL2 = (a, b) => Math.hypot(
+        a.forage - b.forage,
+        a.rest - b.rest,
+        a.social - b.social,
+        a.explore - b.explore
+    );
+
+    const houseStylesGlobal = { social: 0, forage: 0, explore: 0, rest: 0, total: 0 };
+    const houseStylesByDistrict = new Map();
+    if (houseRecords && typeof houseRecords.values === 'function') {
+        for (const rec of houseRecords.values()) {
+            if (!rec) continue;
+            if (rec.homeType !== 'wood' && rec.homeType !== 'stone') continue;
+            const st = rec.style;
+            const dIdx = Number.isFinite(rec.districtIndex) ? rec.districtIndex : 0;
+            if (!houseStylesByDistrict.has(dIdx)) {
+                houseStylesByDistrict.set(dIdx, { social: 0, forage: 0, explore: 0, rest: 0, total: 0 });
+            }
+            const dCounts = houseStylesByDistrict.get(dIdx);
+            if (houseStylesGlobal[st] !== undefined) {
+                houseStylesGlobal[st] += 1;
+                dCounts[st] += 1;
+            }
+            houseStylesGlobal.total += 1;
+            dCounts.total += 1;
+        }
+    }
+
+    const districtCentroids = [];
+    const byDistrict = [];
+    let intraDispSum = 0;
+    let intraDispCount = 0;
+    const allDistrictIds = new Set([...districtHabits.keys(), ...houseStylesByDistrict.keys()]);
+    for (const dIdx of [...allDistrictIds].sort((a, b) => a - b)) {
+        const list = districtHabits.get(dIdx) || [];
+        const mean = { forage: 0, rest: 0, social: 0, explore: 0 };
+        if (list.length > 0) {
+            for (const v of list) {
+                for (const k of HABIT_KEYS) mean[k] += v[k];
+            }
+            for (const k of HABIT_KEYS) mean[k] = round3(mean[k] / list.length);
+            for (const v of list) {
+                intraDispSum += vecL2(v, mean);
+                intraDispCount += 1;
+            }
+            if (list.length >= 2) districtCentroids.push(mean);
+        }
+        let dominantHabit = null;
+        let bestVal = -Infinity;
+        for (const k of HABIT_KEYS) {
+            if (list.length > 0 && mean[k] > bestVal) { bestVal = mean[k]; dominantHabit = k; }
+        }
+        const hCounts = houseStylesByDistrict.get(dIdx) || { social: 0, forage: 0, explore: 0, rest: 0, total: 0 };
+        byDistrict.push({
+            index: dIdx,
+            count: list.length,
+            mean,
+            dominantHabit,
+            houseStyles: hCounts,
+        });
+    }
+
+    let interDistrictL2 = null;
+    if (districtCentroids.length >= 2) {
+        let pairSum = 0;
+        let pairCnt = 0;
+        for (let i = 0; i < districtCentroids.length; i++) {
+            for (let j = i + 1; j < districtCentroids.length; j++) {
+                pairSum += vecL2(districtCentroids[i], districtCentroids[j]);
+                pairCnt += 1;
+            }
+        }
+        interDistrictL2 = pairCnt > 0 ? round3(pairSum / pairCnt) : null;
+    }
+
+    // Spatial habit clustering ratio: distant-pair L2 / local-pair (<=6 tiles) L2.
+    // Values > 1.0 indicate neighbors share more similar habits than distant characters.
+    let nearL2Sum = 0, nearL2Cnt = 0;
+    let farL2Sum = 0, farL2Cnt = 0;
+    const LOCAL_CLUSTER_RADIUS = 6;
+    for (let i = 0; i < aliveWithHabits.length; i++) {
+        const a = aliveWithHabits[i];
+        if (!a.pos) continue;
+        for (let j = i + 1; j < aliveWithHabits.length; j++) {
+            const b = aliveWithHabits[j];
+            if (!b.pos) continue;
+            const mDist = Math.abs(a.pos.x - b.pos.x) + Math.abs(a.pos.z - b.pos.z);
+            const hDist = vecL2(a.vec, b.vec);
+            if (mDist <= LOCAL_CLUSTER_RADIUS) {
+                nearL2Sum += hDist;
+                nearL2Cnt += 1;
+            } else {
+                farL2Sum += hDist;
+                farL2Cnt += 1;
+            }
+        }
+    }
+    const nearHabitL2 = nearL2Cnt > 0 ? nearL2Sum / nearL2Cnt : null;
+    const farHabitL2 = farL2Cnt > 0 ? farL2Sum / farL2Cnt : null;
+    const localClusteringRatio = (nearHabitL2 !== null && farHabitL2 !== null && nearHabitL2 > 1e-4)
+        ? round3(farHabitL2 / nearHabitL2)
+        : null;
+
+    const culture = {
+        globalMean,
+        globalVariance,
+        interDistrictL2,
+        intraDistrictDispersion: intraDispCount > 0 ? round3(intraDispSum / intraDispCount) : null,
+        nearHabitL2: nearHabitL2 !== null ? round3(nearHabitL2) : null,
+        farHabitL2: farHabitL2 !== null ? round3(farHabitL2) : null,
+        localClusteringRatio,
+        houseStyles: houseStylesGlobal,
+        byDistrict,
+    };
+
     const sample = {
         t: now,
         fruitCount,
@@ -357,6 +539,7 @@ export function buildWorldSample({
         avgNeeds,
         socialTrends,
         movement,
+        culture,
         districtMode,
         activeDistrictIndex,
         activeDistrict: districts[activeDistrictIndex] ?? null,
@@ -550,5 +733,75 @@ export function computeMovementBaseline({ samples = [], worldSamples = [], event
             wanderTrips,
             purposefulTrips,
         },
+    };
+}
+
+/**
+ * Pure post-processing summarizing E1 cultural habit drift, spatial clustering,
+ * generational habit means, and emergent cultural building style counts.
+ */
+export function computeCulturalSummary({ samples = [], worldSamples = [], durationSec = 0 } = {}) {
+    const earliestByChar = new Map();
+    const latestByChar = new Map();
+    let hasCultureSamples = false;
+
+    for (const s of samples) {
+        if (!s || s.id == null || !s.culture) continue;
+        hasCultureSamples = true;
+        const first = earliestByChar.get(s.id);
+        if (!first || s.t < first.t) earliestByChar.set(s.id, s);
+        const prev = latestByChar.get(s.id);
+        if (!prev || s.t >= prev.t) latestByChar.set(s.id, s);
+    }
+
+    let totalImitations = 0;
+    const byGen = new Map();
+    for (const [id, lastS] of latestByChar.entries()) {
+        const firstS = earliestByChar.get(id);
+        const lv = Number(lastS.culture?.imitations || 0);
+        const fv = firstS && firstS !== lastS ? Number(firstS.culture?.imitations || 0) : 0;
+        totalImitations += Math.max(0, lv - fv);
+
+        const gen = Number(lastS.generation ?? 0);
+        if (!byGen.has(gen)) byGen.set(gen, []);
+        byGen.get(gen).push(lastS.culture);
+    }
+
+    const cohortHabitsByGeneration = [];
+    for (const [generation, list] of [...byGen.entries()].sort((a, b) => a[0] - b[0])) {
+        const mean = {};
+        for (const k of HABIT_KEYS) {
+            mean[k] = round3(avg(list.map(v => Number(v?.[k] || 0))));
+        }
+        cohortHabitsByGeneration.push({ generation, count: list.length, mean });
+    }
+
+    const worldCulture = worldSamples.map(ws => ws?.culture).filter(Boolean);
+    const interVals = worldCulture.map(c => c.interDistrictL2).filter(Number.isFinite);
+    const clusterVals = worldCulture.map(c => c.localClusteringRatio).filter(Number.isFinite);
+    const lastWorld = worldCulture.length ? worldCulture[worldCulture.length - 1] : null;
+    const durationMin = Math.max(1 / 60, (Number(durationSec) || 0) / 60);
+
+    return {
+        totalImitations: hasCultureSamples ? totalImitations : null,
+        imitationsPerMin: hasCultureSamples ? round2(totalImitations / durationMin) : null,
+        habitMeansFinal: lastWorld?.globalMean ?? null,
+        habitVarianceFinal: lastWorld?.globalVariance ?? null,
+        interDistrictL2Start: interVals.length ? interVals[0] : null,
+        interDistrictL2Final: interVals.length ? interVals[interVals.length - 1] : null,
+        interDistrictL2Peak: interVals.length ? round3(Math.max(...interVals)) : null,
+        localClusteringRatioMean: clusterVals.length ? round3(avg(clusterVals)) : null,
+        localClusteringRatioFinal: clusterVals.length ? clusterVals[clusterVals.length - 1] : null,
+        houseStyleCountsFinal: lastWorld?.houseStyles ?? null,
+        houseStylesByDistrictFinal: lastWorld?.byDistrict
+            ? lastWorld.byDistrict.map(d => ({
+                index: d.index,
+                count: d.count,
+                mean: d.mean,
+                dominantHabit: d.dominantHabit,
+                houseStyles: d.houseStyles,
+            }))
+            : [],
+        cohortHabitsByGeneration,
     };
 }

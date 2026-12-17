@@ -1037,6 +1037,7 @@ export function setDistrictMode(mode = 1) {
         // a fresh start at the smaller size instead of rejecting it outright.
         worldData.clear();
         resetWorldSpatialIndex();
+        clearHouseRecords();
         const io = simIO();
         for (const block of visualBlocks.values()) {
             io.removeVisual(scene, block);
@@ -1117,6 +1118,66 @@ if (typeof window !== 'undefined') {
 
 export const worldData = new Map();
 export const visualBlocks = new Map();
+// Canonical house record registry keyed by ground/wall coordinate "x,y,z".
+// Preserves each house's build-time cultural style across district switches,
+// Voxel Detail rebuilds, and generational drift, and exposes local building
+// culture density cleanly for future Step 2 (farmland / workshops).
+export const worldHouseRecords = new Map();
+
+export function registerHouseRecord(x, y, z, record = {}) {
+    const key = `${x},${y},${z}`;
+    const entry = {
+        x,
+        y,
+        z,
+        homeType: record.homeType || 'wood',
+        style: record.style || 'social',
+        cultureSnapshot: record.cultureSnapshot ? { ...record.cultureSnapshot } : null,
+        builderId: record.builderId ?? null,
+        districtIndex: record.districtIndex ?? getDistrictIndexForPosition({ x, y, z }, districtMode),
+        builtAt: Number.isFinite(record.builtAt) ? record.builtAt : worldTime,
+    };
+    worldHouseRecords.set(key, entry);
+    if (typeof window !== 'undefined') window.worldHouseRecords = worldHouseRecords;
+    return entry;
+}
+
+export function getHouseRecord(x, y, z) {
+    return worldHouseRecords.get(`${x},${y},${z}`) || null;
+}
+
+export function getHouseRecordForBlock(x, y, z, type) {
+    if (!type) return null;
+    if (type.isHouseWall || type.isStoneWall || type.isBed) {
+        return worldHouseRecords.get(`${x},${y},${z}`) || null;
+    }
+    if (type.isHouseRoof || type.isDarkRoof) {
+        return worldHouseRecords.get(`${x},${y - 1},${z}`) || null;
+    }
+    return null;
+}
+
+export function clearHouseRecords() {
+    worldHouseRecords.clear();
+    if (typeof window !== 'undefined') window.worldHouseRecords = worldHouseRecords;
+}
+
+export function getLocalBuildingCultureSummary(x, z, radius = 8) {
+    const byStyle = { social: 0, forage: 0, explore: 0, rest: 0 };
+    let total = 0;
+    for (const rec of worldHouseRecords.values()) {
+        if (!rec) continue;
+        if (Math.abs(rec.x - x) + Math.abs(rec.z - z) > radius) continue;
+        if (byStyle[rec.style] !== undefined) byStyle[rec.style] += 1;
+        total += 1;
+    }
+    let dominantStyle = null;
+    let bestCount = 0;
+    for (const [style, count] of Object.entries(byStyle)) {
+        if (count > bestCount) { bestCount = count; dominantStyle = style; }
+    }
+    return { total, byStyle, dominantStyle };
+}
 // Incremented whenever blocks are added/removed so characters can detect world changes
 export let worldChangeCounter = 0;
 export const BLOCK_TYPES = {
@@ -1359,6 +1420,7 @@ export function rebuildAllBlockVisuals() {
             x, y, z, type, blockSize, material, edgeMaterial,
             isVisible: true,
             hasBlock: (bx, by, bz) => worldData.has(`${bx},${by},${bz}`),
+            houseRecord: getHouseRecordForBlock(x, y, z, type),
         });
 
         if (newBlock) {
@@ -1699,6 +1761,7 @@ function buildAndRegisterBlockVisual(key, x, y, z, type) {
         edgeMaterial,
         isVisible: true,
         hasBlock: (bx, by, bz) => worldData.has(`${bx},${by},${bz}`),
+        houseRecord: getHouseRecordForBlock(x, y, z, type),
     });
 
     if (block) {
@@ -1734,6 +1797,14 @@ export function removeBlock(x, y, z, updateMinimap = true) {
         const previousBlock = worldData.get(key);
         worldData.delete(key);
         deindexWorldBlockKey(key, previousBlock);
+        const prevId = normalizeBlockTypeId(previousBlock);
+        if (
+            prevId === BLOCK_TYPES.HOUSE_WALL.id
+            || prevId === BLOCK_TYPES.STONE_WALL.id
+            || prevId === BLOCK_TYPES.BED.id
+        ) {
+            worldHouseRecords.delete(key);
+        }
         const block = visualBlocks.get(key);
         if (block) {
             simIO().removeVisual(scene, block);
@@ -2462,6 +2533,7 @@ export function animate() {
             const { sample, nextDistrictState } = buildWorldSample({
                 now: Date.now(),
                 worldData,
+                houseRecords: worldHouseRecords,
                 characters: Array.isArray(window.characters) ? window.characters : [],
                 districtMode,
                 activeDistrictIndex,

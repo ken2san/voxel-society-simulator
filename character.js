@@ -1,6 +1,6 @@
 // --- 落下先が安全か（抜け出せるか）判定 ---
 
-import { worldData, worldTime, BLOCK_TYPES, ITEM_TYPES, blockMaterials, gridSize, findGroundY, addBlock, removeBlock, spawnCharacter, maxHeight, pickDistrictMoveTargetForCharacter, forEachWorldKeyOfTypes, addDecompositionSite, camera, renderer } from './world.js';
+import { worldData, worldTime, BLOCK_TYPES, ITEM_TYPES, blockMaterials, gridSize, findGroundY, addBlock, removeBlock, spawnCharacter, maxHeight, pickDistrictMoveTargetForCharacter, forEachWorldKeyOfTypes, addDecompositionSite, registerHouseRecord, getDistrictIndexForPosition, camera, renderer } from './world.js';
 import { decideNextAction_rulebase } from './sim-core/AI_rulebase.js';
 import { decideNextAction_utility } from './sim-core/AI_utility.js';
 import { chooseClosestTarget, simpleNeedsPriority } from './character_ai.js';
@@ -127,10 +127,26 @@ class Character {
         if (wallBlock) {
             if (type === 'wood' || type === 'stone') {
                 // Place the single grounded body block for the tiny home.
+                // Register the emergent cultural house record ONLY when the wall
+                // tile is actually empty and placed (prevents orphan/overwritten
+                // records), right before addBlock() so initial visuals receive it.
                 for (const rel of config.wallPositions) {
                     const wx = pos.x + rel.dx, wy = pos.y + (rel.dy || 0), wz = pos.z + rel.dz;
                     const key = `${wx},${wy},${wz}`;
                     if (!worldData.has(key)) {
+                        if (rel.dx === 0 && (rel.dy || 0) === 0 && rel.dz === 0) {
+                            const { style, cultureSnapshot } = this._deriveCulturalBuildingStyle(pos);
+                            registerHouseRecord(wx, wy, wz, {
+                                homeType: type,
+                                style,
+                                cultureSnapshot,
+                                builderId: this.id,
+                                districtIndex: typeof getDistrictIndexForPosition === 'function'
+                                    ? getDistrictIndexForPosition(pos)
+                                    : 0,
+                                builtAt: worldTime,
+                            });
+                        }
                         addBlock(wx, wy, wz, wallBlock, true);
                         this.log('Placed wall block at', { x: wx, y: wy, z: wz });
                     }
@@ -166,6 +182,7 @@ class Character {
         if (type === 'wood' || type === 'stone') {
             this.buildCount = (this.buildCount || 0) + 1;
         }
+        this.learn && this.learn({ type: 'BUILT_HOME' });
         // フラグリセット
         if (type === 'underground') {
             this._diggingShelter = false;
@@ -1604,6 +1621,7 @@ class Character {
             c._wanderStraightnessSum = 0;
             c._purposefulTripCount = 0;
             c._purposefulStraightnessSum = 0;
+            c._habitImitations = 0;
         }
     }
 
@@ -2777,6 +2795,8 @@ class Character {
             explore: 0,
         };
         this._learningTick = 0;
+        this._cultureTick = 0;
+        this._habitImitations = 0;
         this._knownFoodSpots = new Map(); // "x,y,z" → timestamp; experienced chars remember food locations (TTL 60s)
         this._failedFoodTargets = new Map(); // local food-path failures should not globally hide fruit from the whole society
         this._busyFoodTargets = new Map(); // short-lived contention memory keeps hungry chars from dog-piling the same fruit
@@ -3916,14 +3936,280 @@ class Character {
             this.personality.sociality = clampTrait(this.personality.sociality + 0.01);
             adapt.social = clampBias(adapt.social + 0.06);
         }
+        else if (outcome.type === 'EXPLORE_SUCCESS') {
+            adapt.explore = clampBias(adapt.explore + 0.03);
+        }
 
-        // Slow decay toward neutral so tendencies reflect recent context.
-        adapt.forage *= 0.995;
-        adapt.rest *= 0.995;
-        adapt.social *= 0.995;
-        adapt.explore *= 0.995;
-
+        // Decay is now dt-scaled in _tickCulturalDrift() so active districts,
+        // hidden low-fidelity districts, and headless ticks forget at identical
+        // per-sim-second rates.
         this.updateColorFromPersonality();
+    }
+
+    // E1 (Local Social Imitation & Cultural Habit Drift):
+    // Runs on accumulated sim-time so active districts (16ms), low-fidelity
+    // hidden districts (0.45s/1.1s), and headless ticks (0.25s) imitate and
+    // decay at identical per-sim-second rates. Uses existing per-tick
+    // Character.getLiveCharacterRuntime().spatialBuckets for O(1) neighbor lookup.
+    // Structural constants (Hardcode Policy):
+    //   CULTURE_TICK_INTERVAL = 1.0s (amortizes neighbor bucket scan to <=1 Hz/char)
+    //   CULTURE_DT_CAP = 5.0s (prevents tab-resume delta spike from zeroing habits)
+    //   IMITATION_RADIUS = 6 tiles (local visual/social neighborhood horizon)
+    //   IMITATION_BASE_STEP = 0.14 (gradual per-event cultural nudge, bounded [0.02, 0.28])
+    _tickCulturalDrift(deltaTime) {
+        if (this.state === 'dead' || !this.adaptiveTendencies) return;
+        this._cultureTick = (this._cultureTick || 0) + deltaTime;
+        if (this._cultureTick < 1.0) return;
+        const dt = Math.min(this._cultureTick, 5.0);
+        this._cultureTick = 0;
+
+        const adapt = this.adaptiveTendencies;
+        const clampBias = (v) => Math.max(-1.0, Math.min(1.0, v));
+
+        const decayRaw = (typeof window !== 'undefined' && window.habitDecayRate !== undefined)
+            ? Number(window.habitDecayRate) : 0.008;
+        const habitDecayRate = Number.isFinite(decayRaw) ? Math.max(0, decayRaw) : 0.008;
+        if (habitDecayRate > 0) {
+            const decayFactor = Math.exp(-habitDecayRate * dt);
+            adapt.forage *= decayFactor;
+            adapt.rest *= decayFactor;
+            adapt.social *= decayFactor;
+            adapt.explore *= decayFactor;
+        }
+
+        const imRateRaw = (typeof window !== 'undefined' && window.habitImitationRate !== undefined)
+            ? Number(window.habitImitationRate) : 0.06;
+        const habitImitationRate = Number.isFinite(imRateRaw) ? Math.max(0, imRateRaw) : 0.06;
+        if (habitImitationRate <= 0 || !this.gridPos) return;
+
+        const triggerProb = 1 - Math.exp(-habitImitationRate * dt);
+        if (Math.random() >= triggerProb) return;
+
+        const runtime = Character.getLiveCharacterRuntime();
+        if (!runtime?.spatialBuckets) return;
+
+        const IMITATION_RADIUS = 6;
+        const bx0 = Math.floor(this.gridPos.x / 4);
+        const by0 = Math.floor(this.gridPos.y / 2);
+        const bz0 = Math.floor(this.gridPos.z / 4);
+        const acqTh = (typeof window !== 'undefined' && Number.isFinite(Number(window.acquaintanceAffinityThreshold)))
+            ? Number(window.acquaintanceAffinityThreshold) : 30;
+        const minFam = Math.max(10, acqTh - 5);
+
+        const candidates = [];
+        let weightSum = 0;
+        for (let dx = -2; dx <= 2; dx++) {
+            for (let dz = -2; dz <= 2; dz++) {
+                for (let dy = -1; dy <= 1; dy++) {
+                    const bucket = runtime.spatialBuckets.get(`${bx0 + dx},${by0 + dy},${bz0 + dz}`);
+                    if (!bucket) continue;
+                    for (let i = 0; i < bucket.length; i++) {
+                        const other = bucket[i];
+                        if (!other || other.id === this.id || other.state === 'dead') continue;
+                        if (!other.gridPos || !other.adaptiveTendencies) continue;
+                        const dist = Math.abs(this.gridPos.x - other.gridPos.x)
+                            + Math.abs(this.gridPos.z - other.gridPos.z);
+                        if (dist > IMITATION_RADIUS) continue;
+                        const aff = this.relationships?.get(other.id) ?? 0;
+                        const sameGroup = !!(this.groupId && other.groupId && this.groupId === other.groupId);
+                        const householdTie = !!(this.isHouseholdTie && this.isHouseholdTie(other));
+                        if (!sameGroup && !householdTie && aff < minFam) continue;
+
+                        const famWeight = 0.4 + Math.min(1.2, (aff / 100) * 1.2)
+                            + (sameGroup ? 0.45 : 0) + (householdTie ? 0.35 : 0);
+                        const otherHunger = Number(other.needs?.hunger ?? 50);
+                        const otherEnergy = Number(other.needs?.energy ?? 50);
+                        const viability = Math.max(0.15, Math.min(1.15, ((otherHunger + otherEnergy) / 200) + (other.homePosition ? 0.15 : 0)));
+                        const w = famWeight * viability;
+                        candidates.push({ other, viability, w });
+                        weightSum += w;
+                    }
+                }
+            }
+        }
+        if (!(weightSum > 0) || candidates.length === 0) return;
+
+        let roll = Math.random() * weightSum;
+        let chosen = candidates[candidates.length - 1];
+        for (let i = 0; i < candidates.length; i++) {
+            roll -= candidates[i].w;
+            if (roll <= 0) { chosen = candidates[i]; break; }
+        }
+
+        const curiosity = Number(this.personality?.curiosity ?? 1.0);
+        const sociality = Number(this.personality?.sociality ?? 1.0);
+        const IMITATION_BASE_STEP = 0.14;
+        const step = Math.max(0.02, Math.min(0.28,
+            IMITATION_BASE_STEP * (0.45 + 0.35 * curiosity + 0.35 * sociality) * (0.6 + 0.4 * chosen.viability)
+        ));
+        const src = chosen.other.adaptiveTendencies;
+        adapt.forage  = clampBias(adapt.forage  + (src.forage  - adapt.forage)  * step);
+        adapt.rest    = clampBias(adapt.rest    + (src.rest    - adapt.rest)    * step);
+        adapt.social  = clampBias(adapt.social  + (src.social  - adapt.social)  * step);
+        adapt.explore = clampBias(adapt.explore + (src.explore - adapt.explore) * step);
+        this._habitImitations = (this._habitImitations || 0) + 1;
+    }
+
+    // Derives an emergent building style ('social' | 'forage' | 'explore' | 'rest')
+    // from the local neighborhood's cultural blend (builder + nearby familiar
+    // neighbors within radius 8) relative to the colony baseline at build time.
+    // Structural constants (Hardcode Policy):
+    //   NEIGHBOR_BLEND_RADIUS = 8 tiles (village-cluster architectural echo)
+    //   VAR_FLOOR = 0.0025 (0.05^2 variance floor preventing near-zero noise spikes
+    //     while preserving sensitivity on tighter axes like forage)
+    //   Z_CLAMP = 1.5 (prevents a single transient post-labor/youth offset from
+    //     overwhelming genuine multi-axis neighborhood culture)
+    //   TRAIT_BLEND_WEIGHT = 0.25 (gentle colony-centered neighborhood trait tie-break
+    //     so early pioneer houses reflect local disposition without fixed-anchor bias)
+    _deriveCulturalBuildingStyle(pos) {
+        const adapt = this.adaptiveTendencies || { forage: 0, rest: 0, social: 0, explore: 0 };
+        const pSelf = this.personality || {};
+        const groupSum = {
+            forage:  Number(adapt.forage)  || 0,
+            rest:    Number(adapt.rest)    || 0,
+            social:  Number(adapt.social)  || 0,
+            explore: Number(adapt.explore) || 0,
+        };
+        const traitSum = {
+            social:  Number(pSelf.sociality       ?? 0.65),
+            forage:  Number(pSelf.resourcefulness ?? 0.65),
+            explore: Number(pSelf.curiosity       ?? 0.65),
+            rest:    Number(pSelf.resilience      ?? 0.65),
+        };
+        let memberCount = 1;
+
+        const runtime = Character.getLiveCharacterRuntime();
+        if (runtime?.spatialBuckets && pos) {
+            const NEIGHBOR_BLEND_RADIUS = 8;
+            const bx0 = Math.floor(pos.x / 4);
+            const by0 = Math.floor(pos.y / 2);
+            const bz0 = Math.floor(pos.z / 4);
+            const acqTh = (typeof window !== 'undefined' && Number.isFinite(Number(window.acquaintanceAffinityThreshold)))
+                ? Number(window.acquaintanceAffinityThreshold) : 30;
+            const minFam = Math.max(10, acqTh - 5);
+            for (let dx = -2; dx <= 2; dx++) {
+                for (let dz = -2; dz <= 2; dz++) {
+                    for (let dy = -1; dy <= 1; dy++) {
+                        const bucket = runtime.spatialBuckets.get(`${bx0 + dx},${by0 + dy},${bz0 + dz}`);
+                        if (!bucket) continue;
+                        for (let i = 0; i < bucket.length; i++) {
+                            const other = bucket[i];
+                            if (!other || other.id === this.id || other.state === 'dead') continue;
+                            if (!other.gridPos || !other.adaptiveTendencies) continue;
+                            const dist = Math.abs(pos.x - other.gridPos.x) + Math.abs(pos.z - other.gridPos.z);
+                            if (dist > NEIGHBOR_BLEND_RADIUS) continue;
+                            const aff = this.relationships?.get(other.id) ?? 0;
+                            const sameGroup = !!(this.groupId && other.groupId && this.groupId === other.groupId);
+                            if (!sameGroup && aff < minFam) continue;
+                            groupSum.forage  += Number(other.adaptiveTendencies.forage)  || 0;
+                            groupSum.rest    += Number(other.adaptiveTendencies.rest)    || 0;
+                            groupSum.social  += Number(other.adaptiveTendencies.social)  || 0;
+                            groupSum.explore += Number(other.adaptiveTendencies.explore) || 0;
+                            const po = other.personality || {};
+                            traitSum.social  += Number(po.sociality       ?? 0.65);
+                            traitSum.forage  += Number(po.resourcefulness ?? 0.65);
+                            traitSum.explore += Number(po.curiosity       ?? 0.65);
+                            traitSum.rest    += Number(po.resilience      ?? 0.65);
+                            memberCount += 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        const cultureSnapshot = {
+            forage:  Math.round((groupSum.forage  / memberCount) * 1000) / 1000,
+            rest:    Math.round((groupSum.rest    / memberCount) * 1000) / 1000,
+            social:  Math.round((groupSum.social  / memberCount) * 1000) / 1000,
+            explore: Math.round((groupSum.explore / memberCount) * 1000) / 1000,
+        };
+
+        // Compare local neighborhood habits AND traits symmetrically against the
+        // current living colony mean & spread (stabilized by VAR_FLOOR and ±Z_CLAMP)
+        // so neither learn() axis offsets nor drifting trait means (e.g., resilience
+        // rising above 0.95 via FOUND_SHELTER) introduce any fixed-anchor bias.
+        const aliveList = runtime?.alive || [];
+        const worldMean = { forage: 0, rest: 0, social: 0, explore: 0 };
+        const worldVar  = { forage: 0, rest: 0, social: 0, explore: 0 };
+        const worldTraitMean = { social: 0, forage: 0, explore: 0, rest: 0 };
+        const worldTraitVar  = { social: 0, forage: 0, explore: 0, rest: 0 };
+        let wCnt = 0;
+        for (let i = 0; i < aliveList.length; i++) {
+            const c = aliveList[i];
+            const h = c?.adaptiveTendencies;
+            if (!h) continue;
+            const pc = c.personality || {};
+            worldMean.forage  += Number(h.forage)  || 0;
+            worldMean.rest    += Number(h.rest)    || 0;
+            worldMean.social  += Number(h.social)  || 0;
+            worldMean.explore += Number(h.explore) || 0;
+            worldTraitMean.social  += Number(pc.sociality       ?? 0.65);
+            worldTraitMean.forage  += Number(pc.resourcefulness ?? 0.65);
+            worldTraitMean.explore += Number(pc.curiosity       ?? 0.65);
+            worldTraitMean.rest    += Number(pc.resilience      ?? 0.65);
+            wCnt += 1;
+        }
+        if (wCnt > 0) {
+            worldMean.forage  /= wCnt;
+            worldMean.rest    /= wCnt;
+            worldMean.social  /= wCnt;
+            worldMean.explore /= wCnt;
+            worldTraitMean.social  /= wCnt;
+            worldTraitMean.forage  /= wCnt;
+            worldTraitMean.explore /= wCnt;
+            worldTraitMean.rest    /= wCnt;
+            for (let i = 0; i < aliveList.length; i++) {
+                const c = aliveList[i];
+                const h = c?.adaptiveTendencies;
+                if (!h) continue;
+                const pc = c.personality || {};
+                const df = (Number(h.forage)  || 0) - worldMean.forage;
+                const dr = (Number(h.rest)    || 0) - worldMean.rest;
+                const ds = (Number(h.social)  || 0) - worldMean.social;
+                const de = (Number(h.explore) || 0) - worldMean.explore;
+                worldVar.forage  += df * df;
+                worldVar.rest    += dr * dr;
+                worldVar.social  += ds * ds;
+                worldVar.explore += de * de;
+                const ts = Number(pc.sociality       ?? 0.65) - worldTraitMean.social;
+                const tf = Number(pc.resourcefulness ?? 0.65) - worldTraitMean.forage;
+                const te = Number(pc.curiosity       ?? 0.65) - worldTraitMean.explore;
+                const tr = Number(pc.resilience      ?? 0.65) - worldTraitMean.rest;
+                worldTraitVar.social  += ts * ts;
+                worldTraitVar.forage  += tf * tf;
+                worldTraitVar.explore += te * te;
+                worldTraitVar.rest    += tr * tr;
+            }
+            worldVar.forage  /= wCnt;
+            worldVar.rest    /= wCnt;
+            worldVar.social  /= wCnt;
+            worldVar.explore /= wCnt;
+            worldTraitVar.social  /= wCnt;
+            worldTraitVar.forage  /= wCnt;
+            worldTraitVar.explore /= wCnt;
+            worldTraitVar.rest    /= wCnt;
+        }
+
+        const VAR_FLOOR = 0.0025;
+        const Z_CLAMP = 1.5;
+        const TRAIT_BLEND_WEIGHT = 0.25;
+        const clampZ = (z) => Math.max(-Z_CLAMP, Math.min(Z_CLAMP, z));
+        const normHabit = (k) => clampZ((cultureSnapshot[k] - worldMean[k]) / Math.sqrt(worldVar[k] + VAR_FLOOR));
+        const normTrait = (k) => wCnt > 0
+            ? clampZ(((traitSum[k] / memberCount) - worldTraitMean[k]) / Math.sqrt(worldTraitVar[k] + VAR_FLOOR))
+            : 0;
+        const scores = {
+            social:  normHabit('social')  + normTrait('social')  * TRAIT_BLEND_WEIGHT,
+            forage:  normHabit('forage')  + normTrait('forage')  * TRAIT_BLEND_WEIGHT,
+            explore: normHabit('explore') + normTrait('explore') * TRAIT_BLEND_WEIGHT,
+            rest:    normHabit('rest')    + normTrait('rest')    * TRAIT_BLEND_WEIGHT,
+        };
+        let style = 'social';
+        let best = -Infinity;
+        for (const [k, v] of Object.entries(scores)) {
+            if (v > best) { best = v; style = k; }
+        }
+        return { style, cultureSnapshot };
     }
 
     // 周囲に壁を作るスポットを探す（空気の場所のみ）
@@ -4804,6 +5090,7 @@ class Character {
                 }
             }
         }
+        this._tickCulturalDrift(deltaTime);
         // --- Affinity decay: slowly reduce affinity over time to stabilize long-term behavior ---
         try {
             const decayRate = (typeof window !== 'undefined' && window.affinityDecayRate !== undefined) ? Number(window.affinityDecayRate) : 0;
@@ -5585,6 +5872,13 @@ class Character {
                             wanderStraightnessSum: Number(this._wanderStraightnessSum || 0),
                             purposefulTrips: Number(this._purposefulTripCount || 0),
                             purposefulStraightnessSum: Number(this._purposefulStraightnessSum || 0)
+                        },
+                        culture: {
+                            forage: Number(this.adaptiveTendencies?.forage || 0),
+                            rest: Number(this.adaptiveTendencies?.rest || 0),
+                            social: Number(this.adaptiveTendencies?.social || 0),
+                            explore: Number(this.adaptiveTendencies?.explore || 0),
+                            imitations: Number(this._habitImitations || 0)
                         }
                     });
                     this._telemetryNextAt = now + Math.max(200, intervalMs);
@@ -5906,6 +6200,9 @@ class Character {
         if (trip.actionType === 'WANDER') {
             this._wanderTripCount = (this._wanderTripCount || 0) + 1;
             this._wanderStraightnessSum = (this._wanderStraightnessSum || 0) + ratio;
+            if (trip.steps >= 3 && !this._nearEnemy && this._isCasualWander('WANDER')) {
+                this.learn && this.learn({ type: 'EXPLORE_SUCCESS' });
+            }
         } else if (trip.actionType && trip.actionType !== 'NONE') {
             this._purposefulTripCount = (this._purposefulTripCount || 0) + 1;
             this._purposefulStraightnessSum = (this._purposefulStraightnessSum || 0) + ratio;
@@ -7893,7 +8190,22 @@ class Character {
                 // record parent references for follow behavior
                 child.parentIds = [this.id, partner.id];
                 // generation counter: max of parents + 1
-                child.generation = Math.max(this.generation || 0, partner.generation || 0) + 1;
+                child.generation = Math.max(this.generation || 0, partner?.generation || 0) + 1;
+                // E1 vertical cultural transmission: child inherits a noisy fraction
+                // of parents' adaptiveTendencies alongside genetic personality traits.
+                const _inhRaw = (typeof window !== 'undefined' && window.habitInheritanceWeight !== undefined)
+                    ? Number(window.habitInheritanceWeight) : 0.35;
+                const _inhW = Number.isFinite(_inhRaw) ? Math.max(0, Math.min(1, _inhRaw)) : 0.35;
+                if (_inhW > 0 && child.adaptiveTendencies) {
+                    const _a = this.adaptiveTendencies || { forage: 0, rest: 0, social: 0, explore: 0 };
+                    const _b = partner?.adaptiveTendencies || null;
+                    const _clampH = (v) => Math.max(-1, Math.min(1, v));
+                    for (const _k of ['forage', 'rest', 'social', 'explore']) {
+                        const _parentVal = _b ? (((_a[_k] || 0) + (_b[_k] || 0)) * 0.5) : (_a[_k] || 0);
+                        const _noise = (Math.random() - 0.5) * 0.08;
+                        child.adaptiveTendencies[_k] = _clampH(_parentVal * _inhW + _noise);
+                    }
+                }
                 // --- Kinship affinity: seed relationships from birth ---
                 try {
                     const _kinshipBonus = (typeof window !== 'undefined' && window.kinshipAffinityBonus !== undefined) ? Number(window.kinshipAffinityBonus) : 40;

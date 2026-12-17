@@ -100,6 +100,120 @@ const STONE_VARIANTS = [
     },
 ];
 
+// ── Emergent Cultural Building Styles (E1 + Step 1B) ─────────────────────────
+// Selected from each house's build-time cultural record (stored in worldHouseRecords)
+// so houses preserve their founding neighborhood's architectural style across
+// generations while sharing the exact same 1–2 merged voxel meshes (0 extra draws).
+const CULTURAL_WOOD_STYLES = {
+    social: {
+        wall:    { base: [0xf8ead0, 0xf0dec0, 0xfcf2dc, 0xe6d0ac], brick: 0xd45b3a },
+        roof:    [0xc85830, 0xa84220],
+        ridge:   0xf2dec0,
+        chimney: 0xc29a7c,
+        door:    0x8a5830,
+        window:  0xffdc5e,
+        doorIx:  [1, 2],  winIx: 3,
+        flower:  0xff9c38,
+        flower2: 0xe85848,
+        plaza:   [0xdcc8a2, 0xcfb88e, 0xe4d2ae],
+    },
+    forage: {
+        wall:    { base: [0xcfa86e, 0xbf9458, 0xdab67e, 0xb3884e], brick: 0x8e6b40 },
+        plinth:  [0x8e8b82, 0x7d7a72, 0x9a968c],
+        beam:    0x5c3c20,
+        roof:    [0x4e6640, 0x3a4e2e],
+        fascia:  0x6b4828,
+        chimney: 0x78766e,
+        door:    0x5c3c20,
+        window:  0xf0b840,
+        doorIx:  [2, 3],  winIx: 1,
+        crate:   0x9e6a32,
+        harvest: 0xd95632,
+    },
+    explore: {
+        wall:    { base: [0xf0eadc, 0xe4dccb, 0xf6f1e4, 0xd8d0be], brick: 0x7a888e },
+        trim:    0x5a6e7c,
+        roof:    [0x4d6b7a, 0x3a5462],
+        finial:  0xebb844,
+        chimney: 0x6e7c82,
+        door:    0x544c44,
+        window:  0xeef4cc,
+        doorIx:  [1, 2],  winIx: 3,
+    },
+    rest: {
+        wall:    { base: [0xd6b88e, 0xc6a67a, 0xe0c49c, 0xb8966a], brick: 0x7c5c3e },
+        baseBeam: 0x5c422a,
+        moss:    0x5d8a42,
+        roof:    [0x9e7840, 0x825f2e],
+        roofMoss: 0x5f7d3c,
+        chimney: 0x7c6e60,
+        door:    0x5a3e26,
+        window:  0xffa038,
+        doorIx:  [1, 2],  winIx: 3,
+    },
+};
+
+const CULTURAL_STONE_STYLES = {
+    social: {
+        wall:    { base: [0xd8ccb8, 0xc8bca8, 0xe2d6c4, 0xb8ac98], brick: 0xb85a3e },
+        roof:    [0xa6482a, 0x88361e],
+        ridge:   0xe4d4bc,
+        chimney: 0x9c8c7c,
+        door:    0x6b4c34,
+        window:  0xffe07a,
+        doorIx:  [1, 2],  winIx: 3,
+        flower:  0xf08c34,
+        flower2: 0xd85042,
+        plaza:   [0xc8bca6, 0xb8ac96, 0xd2c6b2],
+    },
+    forage: {
+        wall:    { base: [0x8c969c, 0x7a848a, 0x9aa4aa, 0x6e787e], brick: 0x5c6858 },
+        plinth:  [0x667078, 0x58626a, 0x727c84],
+        beam:    0x4e3c2c,
+        roof:    [0x3c4e38, 0x2c3c2a],
+        fascia:  0x544030,
+        chimney: 0x646e74,
+        door:    0x42342a,
+        window:  0xf0c258,
+        doorIx:  [2, 3],  winIx: 1,
+        crate:   0x8a5e30,
+        harvest: 0xc84c2c,
+    },
+    explore: {
+        wall:    { base: [0xd2d4ce, 0xc2c4be, 0xdcded8, 0xb4b6b0], brick: 0x5c6e78 },
+        trim:    0x485e6a,
+        roof:    [0x405966, 0x2f4450],
+        finial:  0xebb844,
+        chimney: 0x627078,
+        door:    0x44484e,
+        window:  0xe4eec4,
+        doorIx:  [1, 2],  winIx: 3,
+    },
+    rest: {
+        wall:    { base: [0xa89280, 0x96806e, 0xb6a08e, 0x867060], brick: 0x6a5240 },
+        baseBeam: 0x4e3c2e,
+        moss:    0x547c3e,
+        roof:    [0x765c3a, 0x5e482c],
+        roofMoss: 0x526e36,
+        chimney: 0x6c6056,
+        door:    0x4a382a,
+        window:  0xffaa44,
+        doorIx:  [1, 2],  winIx: 3,
+    },
+};
+
+function resolveHouseStyle(houseRecord) {
+    const s = houseRecord?.style;
+    return (s === 'social' || s === 'forage' || s === 'explore' || s === 'rest') ? s : null;
+}
+
+function getHouseStyleConfig(isStone, x, z, style) {
+    if (style) {
+        return isStone ? CULTURAL_STONE_STYLES[style] : CULTURAL_WOOD_STYLES[style];
+    }
+    return isStone ? STONE_VARIANTS[getStoneVariant(x, z)] : WOOD_VARIANTS[getWoodVariant(x, z)];
+}
+
 /**
  * Deterministic 0-based variant index from grid position.
  * Wall (x,y,z) and roof (x,y+1,z) share the same x,z → same variant.
@@ -130,9 +244,10 @@ function makeRng(x, y, z) {
 //   iy=1: W  _  _  Wn W   _=door opening, Wn=window bot
 //   iy=0: W  W  Fl W  W   Fl=flower box below window (wood only)
 // Back face (iz=4): center window (ix=2, iy=1,2)
-export function buildHouseWallGroup(type, x, y, z, isVisible) {
+export function buildHouseWallGroup(type, x, y, z, isVisible, houseRecord = null) {
     const isStone = type.isStoneWall;
-    const v       = isStone ? STONE_VARIANTS[getStoneVariant(x, z)] : WOOD_VARIANTS[getWoodVariant(x, z)];
+    const style   = resolveHouseStyle(houseRecord);
+    const v       = getHouseStyleConfig(isStone, x, z, style);
     const pal     = v.wall;
     const doorCol = v.door;
     const winCol  = v.window;
@@ -152,7 +267,34 @@ export function buildHouseWallGroup(type, x, y, z, isVisible) {
         for (let fz = 0; fz < FW; fz++) {
             const vx = (fx - (FW - 1) / 2) * WS;
             const vz = (fz - (FW - 1) / 2) * WS;
-            voxels.push({ x: vx, y: foundY, z: vz, color: foundPal[Math.floor(rng() * foundPal.length)] });
+            let fColor = foundPal[Math.floor(rng() * foundPal.length)];
+            // Social style: sunlit sandstone welcoming plaza step along front apron (fz === 0)
+            if (style === 'social' && fz === 0 && v.plaza) {
+                fColor = v.plaza[Math.floor(rng() * v.plaza.length)];
+            } else if (style === 'rest' && v.moss && (fx === 0 || fx === FW - 1) && (fz === 0 || fz === FW - 1)) {
+                // Rest style: cozy mossy tufts at foundation corners
+                fColor = v.moss;
+            }
+            voxels.push({ x: vx, y: foundY, z: vz, color: fColor });
+        }
+    }
+
+    // Cultural doorstep accents (inside 1-unit footprint, 0 extra meshes)
+    if (style === 'forage' && v.crate) {
+        // Harvest crate + fruit basket tucked beside storehouse entrance
+        const cx = (0 - (WG - 1) / 2) * WS;
+        const cz = (-0.85 - (WG - 1) / 2) * WS;
+        voxels.push({ x: cx, y: (0 - (WGH - 1) / 2) * WS, z: cz, color: v.crate });
+        voxels.push({ x: cx, y: (1 - (WGH - 1) / 2) * WS, z: cz, color: v.harvest || v.crate });
+    } else if (style === 'social' && v.flower2) {
+        // Warm lantern-plaza low step stones flanking front entrance
+        for (let sx = 1; sx <= 3; sx++) {
+            voxels.push({
+                x: (sx - (WG - 1) / 2) * WS,
+                y: foundY + WS * 0.45,
+                z: (-0.8 - (WG - 1) / 2) * WS,
+                color: v.plaza ? v.plaza[sx % v.plaza.length] : 0xdcc8a2,
+            });
         }
     }
 
@@ -167,25 +309,40 @@ export function buildHouseWallGroup(type, x, y, z, isVisible) {
 
                 // Feature voxels
                 const isDoorLintel  = iz === 0 && ix >= doorL && ix <= doorR && iy === 3;
-                // Front window: 3 voxels tall (iy=1,2,3)
-                const isFrontWindow = iz === 0 && ix === winIx && iy >= 1 && iy <= 3;
+                // Front window: 3 voxels tall (rest style keeps snug 2-tall hearth window)
+                const winTopY       = style === 'rest' ? 2 : 3;
+                const isFrontWindow = iz === 0 && ix === winIx && iy >= 1 && iy <= winTopY;
                 // Back window: center column, 2 tall
                 const isBackWindow  = iz === WG - 1 && ix === 2 && iy >= 1 && iy <= 2;
-                // Flower box: front face, below window, wood only
-                const isFlowerBox   = iz === 0 && ix === winIx && iy === 0 && !isStone;
+                // Cultural side windows: social (warm welcoming glow) & explore (high lookout slots)
+                const isSideWindow  = (style === 'social' && (ix === 0 || ix === WG - 1) && iz === 2 && iy === 2)
+                                   || (style === 'explore' && (ix === 0 || ix === WG - 1) && iz === 2 && (iy === 2 || iy === 3));
+                // Flower boxes: standard wood below window; social adds twin bright flower boxes
+                const isFlowerBox   = (iz === 0 && ix === winIx && iy === 0 && (!isStone || style === 'social'))
+                                   || (style === 'social' && iz === 0 && ix === 0 && iy === 0);
+                const isCornerPost  = (ix === 0 || ix === WG - 1) && (iz === 0 || iz === WG - 1);
 
                 const vx = (ix - (WG - 1) / 2) * WS;
                 const vy = (iy - (WGH - 1) / 2) * WS;
                 const vz = (iz - (WG - 1) / 2) * WS;
 
-                if (isFrontWindow || isBackWindow) {
+                if (isFrontWindow || isBackWindow || isSideWindow) {
                     winVoxels.push({ x: vx, y: vy, z: vz, color: winCol });
                 } else if (isFlowerBox) {
-                    voxels.push({ x: vx, y: vy, z: vz, color: v.flower || 0xe84040 });
+                    const fCol = (style === 'social' && ix === 0 && v.flower2) ? v.flower2 : (v.flower || 0xe84040);
+                    voxels.push({ x: vx, y: vy, z: vz, color: fCol });
                 } else {
                     let color;
                     if (isDoorLintel) {
                         color = doorCol;
+                    } else if (style === 'forage' && isCornerPost && v.beam) {
+                        color = v.beam;
+                    } else if (style === 'forage' && iy <= 1 && v.plinth) {
+                        color = v.plinth[Math.floor(rng() * v.plinth.length)];
+                    } else if (style === 'explore' && iy === WGH - 1 && v.trim) {
+                        color = v.trim;
+                    } else if (style === 'rest' && iy === 0 && v.baseBeam) {
+                        color = v.baseBeam;
                     } else {
                         const r = rng();
                         color = r < 0.12 ? pal.brick : pal.base[Math.floor(rng() * pal.base.length)];
@@ -215,50 +372,134 @@ export function buildHouseWallGroup(type, x, y, z, isVisible) {
 }
 
 // ── Roof builder ──────────────────────────────────────────────────────────────
-// GABLED ROOF: tapers in X only (5→3→1), full depth in Z.
-// Total width 0.986u ≈ 1u (hairline eave overhang beyond 0.91u wall).
-export function buildHouseRoofGroup(type, x, y, z, isVisible) {
-    // Roof is at (x, y, z); wall is at (x, y-1, z) → same x,z → same variant index.
+// Every cultural roof style anchors its bottom layer (layer 0) at py = -RS so
+// ROOF_Y_SHIFT seats all silhouettes flush on top of the wall with zero gap.
+export function buildHouseRoofGroup(type, x, y, z, isVisible, houseRecord = null) {
+    // Roof is at (x, y, z); wall is at (x, y-1, z) → same x,z → same style/variant.
     const isStone  = type.isDarkRoof;
-    const v        = isStone ? STONE_VARIANTS[getStoneVariant(x, z)] : WOOD_VARIANTS[getWoodVariant(x, z)];
+    const style    = resolveHouseStyle(houseRecord);
+    const v        = getHouseStyleConfig(isStone, x, z, style);
     const [col0, col1] = v.roof;
     const chimCol  = v.chimney;
 
-    const STEPS  = (RG + 1) / 2;   // = 3  (RG=5, must be odd)
+    const STEPS  = (RG + 1) / 2;   // = 3 baseline steps (bottom layer sits at py = -RS)
+    const BASE_Y = -((STEPS - 1) / 2) * RS; // = -RS (-0.20)
     const DEPTH  = RG;              // 5 — full Z depth per layer
+    const zOff   = (DEPTH - 1) / 2;
     const voxels = [];
 
-    // Gabled layers: width 5 → 3 → 1
-    for (let layer = 0; layer < STEPS; layer++) {
-        const w    = RG - layer * 2;
-        const py   = (layer - (STEPS - 1) / 2) * RS;
-        const xOff = (w - 1) / 2;
-        const zOff = (DEPTH - 1) / 2;
-        for (let ix = 0; ix < w; ix++) {
-            for (let iz = 0; iz < DEPTH; iz++) {
-                const color = ((ix + iz + layer) % 2 === 0) ? col0 : col1;
-                voxels.push({
-                    x: (ix - xOff) * RS,
-                    y: py,
-                    z: (iz - zOff) * RS,
-                    color,
-                });
+    if (style === 'explore') {
+        // ── Peaked Lookout Spire-Roof (tall, tapering on both X & Z) ─────────
+        // 5×5 → 3×3 → 3×3 → 1×1 → 1×1 brass finial peak (distinct tall silhouette)
+        const tiers = [5, 3, 3, 1];
+        for (let layer = 0; layer < tiers.length; layer++) {
+            const w    = tiers[layer];
+            const py   = BASE_Y + layer * RS;
+            const off  = (w - 1) / 2;
+            for (let ix = 0; ix < w; ix++) {
+                for (let iz = 0; iz < w; iz++) {
+                    const color = ((ix + iz + layer) % 2 === 0) ? col0 : col1;
+                    voxels.push({ x: (ix - off) * RS, y: py, z: (iz - off) * RS, color });
+                }
             }
         }
-    }
-
-    // Chimney: 2×2 grey, on the ridge (top layer), near +Z end
-    const ridgeY = ((STEPS - 1) - (STEPS - 1) / 2) * RS;
-    const chimZc = ((DEPTH - 1) / 2 - 1) * RS;
-    for (let cy = 0; cy < 3; cy++) {
-        for (let cx = 0; cx < 2; cx++) {
-            for (let cz = 0; cz < 2; cz++) {
-                voxels.push({
-                    x: (cx - 0.5) * RS,
-                    y: ridgeY + (cy + 1) * RS,
-                    z: chimZc  + (cz - 0.5) * RS,
-                    color: chimCol,
-                });
+        // Brass-gold lookout weathervane finial at apex
+        voxels.push({ x: 0, y: BASE_Y + tiers.length * RS, z: 0, color: v.finial || 0xe8bc48 });
+    } else if (style === 'forage') {
+        // ── Broad Gambrel / Barn Storehouse Roof (sturdy heavy silhouette) ───
+        // Layer 0: 5×5 heavy eave; Layer 1: 5×5 steep barn shoulder (timber fascia);
+        // Layer 2: 3×5 broad flat-topped cap + sturdy low stone chimney
+        const widths = [5, 5, 3];
+        for (let layer = 0; layer < widths.length; layer++) {
+            const w    = widths[layer];
+            const py   = BASE_Y + layer * RS;
+            const xOff = (w - 1) / 2;
+            for (let ix = 0; ix < w; ix++) {
+                for (let iz = 0; iz < DEPTH; iz++) {
+                    const isFascia = layer === 1 && (ix === 0 || ix === w - 1) && (iz === 0 || iz === DEPTH - 1);
+                    const color = isFascia ? (v.fascia || col1) : (((ix + iz + layer) % 2 === 0) ? col0 : col1);
+                    voxels.push({ x: (ix - xOff) * RS, y: py, z: (iz - zOff) * RS, color });
+                }
+            }
+        }
+        const capY = BASE_Y + (widths.length - 1) * RS;
+        const chimZc = ((DEPTH - 1) / 2 - 1) * RS;
+        for (let cy = 0; cy < 2; cy++) {
+            for (let cx = 0; cx < 2; cx++) {
+                for (let cz = 0; cz < 2; cz++) {
+                    voxels.push({
+                        x: (cx - 0.5) * RS,
+                        y: capY + (cy + 1) * RS,
+                        z: chimZc + (cz - 0.5) * RS,
+                        color: chimCol,
+                    });
+                }
+            }
+        }
+    } else if (style === 'rest') {
+        // ── Low Cozy Hearth Shelter Roof (2 layers only, earthy thatch + moss) ─
+        const rng = makeRng(x + 17, y, z + 31);
+        const widths = [5, 3];
+        for (let layer = 0; layer < widths.length; layer++) {
+            const w    = widths[layer];
+            const py   = BASE_Y + layer * RS;
+            const xOff = (w - 1) / 2;
+            for (let ix = 0; ix < w; ix++) {
+                for (let iz = 0; iz < DEPTH; iz++) {
+                    const mossBit = v.roofMoss && rng() < 0.14;
+                    const color = mossBit ? v.roofMoss : (((ix + iz + layer) % 2 === 0) ? col0 : col1);
+                    voxels.push({ x: (ix - xOff) * RS, y: py, z: (iz - zOff) * RS, color });
+                }
+            }
+        }
+        // Broad cozy hearth chimney rising gently above low thatch
+        const topY = BASE_Y + RS;
+        const chimZc = ((DEPTH - 1) / 2 - 1) * RS;
+        for (let cy = 0; cy < 2; cy++) {
+            for (let cx = 0; cx < 2; cx++) {
+                for (let cz = 0; cz < 2; cz++) {
+                    voxels.push({
+                        x: (cx - 0.5) * RS,
+                        y: topY + (cy + 1) * RS,
+                        z: chimZc + (cz - 0.5) * RS,
+                        color: chimCol,
+                    });
+                }
+            }
+        }
+    } else {
+        // ── Gabled Roof (classic default & sunlit terracotta 'social' style) ──
+        for (let layer = 0; layer < STEPS; layer++) {
+            const w    = RG - layer * 2;
+            const py   = BASE_Y + layer * RS;
+            const xOff = (w - 1) / 2;
+            for (let ix = 0; ix < w; ix++) {
+                for (let iz = 0; iz < DEPTH; iz++) {
+                    const isRidgeHighlight = style === 'social' && layer === STEPS - 1 && v.ridge && (iz === 0 || iz === DEPTH - 1);
+                    const color = isRidgeHighlight ? v.ridge : (((ix + iz + layer) % 2 === 0) ? col0 : col1);
+                    voxels.push({
+                        x: (ix - xOff) * RS,
+                        y: py,
+                        z: (iz - zOff) * RS,
+                        color,
+                    });
+                }
+            }
+        }
+        // Chimney: 2×2 on the ridge near +Z end (neater 2-tall on social so explore spire stays tallest)
+        const ridgeY = BASE_Y + (STEPS - 1) * RS;
+        const chimZc = ((DEPTH - 1) / 2 - 1) * RS;
+        const chimHeight = style === 'social' ? 2 : 3;
+        for (let cy = 0; cy < chimHeight; cy++) {
+            for (let cx = 0; cx < 2; cx++) {
+                for (let cz = 0; cz < 2; cz++) {
+                    voxels.push({
+                        x: (cx - 0.5) * RS,
+                        y: ridgeY + (cy + 1) * RS,
+                        z: chimZc  + (cz - 0.5) * RS,
+                        color: chimCol,
+                    });
+                }
             }
         }
     }

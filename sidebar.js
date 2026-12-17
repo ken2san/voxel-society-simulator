@@ -363,6 +363,9 @@ function renderCharacterDetail() {
         hesitationScale:                    1.0,
         replanBackoffMax:                   0.75,
         wanderPauseChance:                  0.18,
+        habitImitationRate:                 0.06,
+        habitDecayRate:                     0.008,
+        habitInheritanceWeight:             0.35,
         recentDigCooldownMs:                10000,
         digActionCooldown:                  2200,
         worldReservationTTL:                5000,
@@ -1822,6 +1825,33 @@ function renderCharacterDetail() {
     wanderPauseRow.appendChild(wanderPauseNumber);
     wanderPauseRow.dataset.label = 'Wander Pause Chance';
     tabPanels[3].appendChild(wanderPauseRow);
+
+    // --- E1: Cultural Habit Imitation / Decay / Inheritance Sliders (Parameter Addition Rule step 3) ---
+    const addCultureSlider = (key, labelText, min, max, step) => {
+        const row = document.createElement('div');
+        row.style.display = 'flex'; row.style.alignItems = 'center'; row.style.gap = '10px';
+        const label = document.createElement('span');
+        label.textContent = labelText;
+        label.style.width = '140px';
+        row.appendChild(label);
+        const rangeInput = document.createElement('input');
+        rangeInput.type = 'range'; rangeInput.min = min; rangeInput.max = max; rangeInput.step = step;
+        rangeInput.value = sidebarParams[key]; rangeInput.style.width = '120px'; rangeInput.disabled = paramDisabled;
+        rangeInput.id = `${key}Input`; rangeInput.name = `${key}Input`;
+        const numInput = document.createElement('input');
+        numInput.type = 'number'; numInput.min = min; numInput.max = max; numInput.step = step;
+        numInput.value = sidebarParams[key]; numInput.style.width = '56px'; numInput.disabled = paramDisabled;
+        numInput.id = `${key}Val`; numInput.name = `${key}Val`;
+        rangeInput.addEventListener('input', e => { const v = parseFloat(e.target.value); if (!Number.isFinite(v)) return; sidebarParams[key] = v; numInput.value = e.target.value; window[key] = v; });
+        numInput.addEventListener('input', e => { const v = parseFloat(e.target.value); if (!Number.isFinite(v)) return; sidebarParams[key] = v; rangeInput.value = e.target.value; window[key] = v; });
+        row.appendChild(rangeInput);
+        row.appendChild(numInput);
+        row.dataset.label = labelText.replace(/^[^A-Za-z]+/, '').replace(/:$/, '');
+        tabPanels[3].appendChild(row);
+    };
+    addCultureSlider('habitImitationRate', '🤝 Habit Imitation Rate:', 0, 0.3, 0.01);
+    addCultureSlider('habitDecayRate', '⏳ Habit Decay Rate:', 0, 0.05, 0.002);
+    addCultureSlider('habitInheritanceWeight', '🧬 Habit Inheritance:', 0, 0.8, 0.05);
 
     const initialDistrictMode = [1, 4, 16].includes(Number(sidebarParams.districtMode)) ? Number(sidebarParams.districtMode) : 1;
     const getPopulationCapacityByDistrictMode = (mode) => {

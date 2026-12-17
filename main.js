@@ -1,4 +1,4 @@
-import { generateTerrain, addBlock, removeBlock, findGroundY, isSafeSpot, worldData, BLOCK_TYPES, ITEM_TYPES, blockMaterials, visualBlocks, blockSize, gridSize, DISTRICT_CELL_SIZE, maxHeight, clock, characters, worldTime, DAY_DURATION, edgeMaterial, updateWorldLighting, onWindowResize, drawMinimap, animate, spawnCharacter, findValidSpawn, toScreenPosition, setWorldObjects, setDEBUG_MODE, setTreeSpawnRate, setFruitSpawnRate, setStoneSpawnRate, setCaveSpawnRate, setLeafSpawnRate, setCurioSpawnRate, setDistrictMode, setActiveDistrict, refreshRenderResources, resetWorldSpatialIndex, resetFrameTimingAfterVisibilityChange, stabilizeCameraAfterVisibilityChange, focusCameraOnActiveDistrict } from './world.js';
+import { generateTerrain, addBlock, removeBlock, findGroundY, isSafeSpot, worldData, BLOCK_TYPES, ITEM_TYPES, blockMaterials, visualBlocks, blockSize, gridSize, DISTRICT_CELL_SIZE, maxHeight, clock, characters, worldTime, DAY_DURATION, edgeMaterial, updateWorldLighting, onWindowResize, drawMinimap, animate, spawnCharacter, findValidSpawn, toScreenPosition, setWorldObjects, setDEBUG_MODE, setTreeSpawnRate, setFruitSpawnRate, setStoneSpawnRate, setCaveSpawnRate, setLeafSpawnRate, setCurioSpawnRate, setDistrictMode, setActiveDistrict, refreshRenderResources, resetWorldSpatialIndex, clearHouseRecords, resetFrameTimingAfterVisibilityChange, stabilizeCameraAfterVisibilityChange, focusCameraOnActiveDistrict } from './world.js';
 import { Character } from './character.js';
 import { PerlinNoise } from './utils.js';
 import * as THREE from 'three';
@@ -640,6 +640,7 @@ async function regenerateWorld() {
     // Clear existing world data and visual blocks
     worldData.clear();
     resetWorldSpatialIndex();
+    clearHouseRecords();
 
     // Remove all visual blocks from scene
     for (const [key, block] of visualBlocks) {
@@ -1118,6 +1119,9 @@ window.__simTelemetry = {
                 hesitationScale: window.hesitationScale,
                 replanBackoffMax: window.replanBackoffMax,
                 wanderPauseChance: window.wanderPauseChance,
+                habitImitationRate: window.habitImitationRate,
+                habitDecayRate: window.habitDecayRate,
+                habitInheritanceWeight: window.habitInheritanceWeight,
                 explorationBaseRate: window.explorationBaseRate,
                 explorationMinRate: window.explorationMinRate,
                 explorationMaxRate: window.explorationMaxRate,

@@ -22,7 +22,7 @@
 
 import fs from 'fs';
 import path from 'path';
-import { computeCohortTraitStats, computeMovementBaseline } from '../sim-core/telemetry-samples.js';
+import { computeCohortTraitStats, computeMovementBaseline, computeCulturalSummary } from '../sim-core/telemetry-samples.js';
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -93,6 +93,7 @@ if (worldSamples.length > 0) {
         season:       s.season,
         socialTrends: s.socialTrends ?? null,
         movement:     s.movement ?? null,
+        culture:      s.culture ?? null,
         districtMode: s.districtMode ?? 1,
         activeDistrictIndex: s.activeDistrictIndex ?? 0,
         activeDistrict: s.activeDistrict ?? null,
@@ -300,6 +301,11 @@ const movementBaseline = computeMovementBaseline({
     events,
     durationSec: exportMeta.recordingDurationSec,
 });
+const culturalSummary = computeCulturalSummary({
+    samples,
+    worldSamples,
+    durationSec: exportMeta.recordingDurationSec,
+});
 
 // ── assemble ──────────────────────────────────────────────────────────────────
 
@@ -309,6 +315,7 @@ const output = {
     characterProfiles,
     cohortTraitStats,
     movementBaseline,
+    culturalSummary,
     stageSummary,
     districtSummary,
     socialSummary,

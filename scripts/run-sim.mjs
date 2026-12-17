@@ -214,7 +214,10 @@ function createTelemetryRuntime(windowRef) {
                     perceptionRange: windowRef.perceptionRange,
                     hesitationScale: windowRef.hesitationScale,
                     replanBackoffMax: windowRef.replanBackoffMax,
-                    wanderPauseChance: windowRef.wanderPauseChance
+                    wanderPauseChance: windowRef.wanderPauseChance,
+                    habitImitationRate: windowRef.habitImitationRate,
+                    habitDecayRate: windowRef.habitDecayRate,
+                    habitInheritanceWeight: windowRef.habitInheritanceWeight
                 },
                 population: {
                     ...stats,
@@ -384,6 +387,8 @@ const {
     characters,
     DAY_DURATION,
     worldData,
+    worldHouseRecords,
+    clearHouseRecords,
     resetNextCharacterId,
     setDistrictMode,
     setActiveDistrict,
@@ -423,6 +428,7 @@ globalThis.window.startTelemetryTest({ sampleIntervalMs, maxSamples, maxEvents }
 resetNextCharacterId();
 characters.length = 0;
 worldData.clear();
+if (typeof clearHouseRecords === 'function') clearHouseRecords();
 if (typeof setDistrictMode === 'function') setDistrictMode(districtMode);
 if (typeof setActiveDistrict === 'function') setActiveDistrict(activeDistrictIndex);
 generateTerrain();
@@ -498,6 +504,7 @@ for (let tick = 0; tick < options.ticks; tick++) {
         const { sample, nextDistrictState } = buildWorldSample({
             now: Date.now(),
             worldData,
+            houseRecords: worldHouseRecords,
             characters,
             districtMode,
             activeDistrictIndex,

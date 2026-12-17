@@ -19,14 +19,14 @@ export function createThreeSimulationIO() {
     const createMaterial = (options = {}) => new THREE.MeshLambertMaterial(options);
     const createEdgeMaterial = (options = {}) => new THREE.LineBasicMaterial(options);
 
-    function createBlockVisual({ x = 0, y = 0, z = 0, type = {}, blockSize = 1, material, edgeMaterial, isVisible = true, hasBlock }) {
+    function createBlockVisual({ x = 0, y = 0, z = 0, type = {}, blockSize = 1, material, edgeMaterial, isVisible = true, hasBlock, houseRecord = null }) {
         const variantSeed = Math.abs((x * 73856093) ^ (y * 19349663) ^ (z * 83492791));
         const detailMode = typeof window !== 'undefined' ? window.voxelDetailMode !== false : true;
 
         // ── Voxel-style house blocks ─────────────────────────────────────────
         if (detailMode) {
-            if (type.isHouseWall || type.isStoneWall) return buildHouseWallGroup(type, x, y, z, isVisible);
-            if (type.isHouseRoof || type.isDarkRoof)  return buildHouseRoofGroup(type, x, y, z, isVisible);
+            if (type.isHouseWall || type.isStoneWall) return buildHouseWallGroup(type, x, y, z, isVisible, houseRecord);
+            if (type.isHouseRoof || type.isDarkRoof)  return buildHouseRoofGroup(type, x, y, z, isVisible, houseRecord);
 
             // ── Voxel-style nature blocks ────────────────────────────────────
             if (type.isWoodBlock)  return buildWoodGroup(type, x, y, z, isVisible);
