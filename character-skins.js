@@ -415,14 +415,13 @@ registerSkin({
 // ── Golem type palettes (personality → visual type) ───────────────────────────
 // Trait mapping: bravery→MAGMA, resilience→ICE, diligence+resourcefulness→FOREST,
 //                curiosity+sociality→ANCIENT
-// Curated 2-tone stone + 2-tone accent palettes (lifted values for readability under
-// soft shadows + rim light, while halving VoxelCrowdRenderer InstancedMesh draw calls).
-const GOLEM_VISOR = 0x181c26;
+// Restores the warm, high-contrast pre-4d3dfc6 palettes trimmed cleanly to
+// 2 stone + 2 accent + 1 glowing eye color per type (131 IMs total, ≤ 143).
 const GOLEM_TYPES = {
-    magma:   { stone: [0x5a484e, 0x45363b], accent: [0xf97316, 0xd9480f], core: 0xff6a2b, density: 0.90 },
-    ice:     { stone: [0xcceaf8, 0x95cde8], accent: [0xf0faff, 0x67bde8], core: 0x22eeff, density: 0.98 },
-    forest:  { stone: [0x757e88, 0x5c646d], accent: [0x4f8c54, 0x6ba85c], core: 0x34f5c5, density: 0.94 },
-    ancient: { stone: [0xe6e1d6, 0xc4bdb0], accent: [0xe6b42c, 0xc49218], core: 0xffe854, density: 0.99 },
+    magma:   { stone: [0x2f1c19, 0x422621], accent: [0xff4500, 0xff8c10], core: 0xff2e00, density: 0.88 },
+    ice:     { stone: [0xc8effa, 0x8ad6f5], accent: [0xffffff, 0xe3f6fe], core: 0x00ffff, density: 0.98 },
+    forest:  { stone: [0x585e64, 0x6f767c], accent: [0x3f7549, 0x5c9460], core: 0x1bf2bd, density: 0.94 },
+    ancient: { stone: [0xf4f0e6, 0xd8d0c3], accent: [0xffd700, 0xdaa520], core: 0xfff038, density: 0.99 },
 };
 
 function _deriveGolemType(traits) {
@@ -437,7 +436,9 @@ function _deriveGolemType(traits) {
 }
 
 // ── Golem skin — personality-typed stone golem, ported from voxelchar03.html ──
-// Heavy, blocky proportions. Procedural stone/core voxels per golem type.
+// Restores the warm, rounded boulder silhouette and bold type-distinguishing
+// palettes from a33ac6c (no robotic visors or chest cores), keeping seeded
+// deterministic carving and low VoxelCrowdRenderer IM count (131 IMs).
 // 4 types: MAGMA (bravery), ICE (resilience), FOREST (diligence), ANCIENT (curiosity).
 // VS = 0.058 keeps total height ~0.93, fitting within blockSize=1.
 registerSkin({
@@ -450,10 +451,10 @@ registerSkin({
         const footH = VS, footW = 3*VS, footD = 3*VS, legSpacingX = 2*VS;
         const shinH  = 2*VS, shinW  = 3*VS, shinD = 3*VS;
         const thighH = 2*VS, thighW = 3*VS, thighD = 3*VS;
-        // Pelvis: sturdy waist block
+        // Pelvis: wide belt block
         const pelvisH = 2*VS, pelvisW = 7*VS, pelvisD = 5*VS;
-        // Torso: broad sculpted shoulders (reads clearly beneath head in 3/4 isometric view)
-        const torsoH = 7*VS, torsoW = 9*VS, torsoD = 6*VS;
+        // Torso: sturdy rounded boulder block (restored from a33ac6c)
+        const torsoH = 7*VS, torsoW = 8*VS, torsoD = 6*VS;
         const footCenterY   = footH / 2;
         const shinCenterY   = footH + shinH / 2;
         const thighCenterY  = footH + shinH + thighH / 2;
@@ -463,14 +464,14 @@ registerSkin({
         const bodyTop       = bodyBottom + torsoH;
         // Arms: thick columnar, pivot AT THE SHOULDER (bodyTop).
         // IM boxes are hidden (0.001) — voxel crowd renderer handles all visuals.
-        // Full arm (upper+forearm) hangs down as one unit; arm voxels go y=0..−9 in collectVoxels.
+        // Full arm (upper+forearm) hangs down as one unit; arm voxels go y=0..−10 in collectVoxels.
         const upperArmH = 0.001, upperArmW = 0.001, upperArmD = 0.001; // IM hidden
         const forearmH  = 0.001, forearmW  = 0.001, forearmD  = 0.001; // IM hidden
-        const armSpacingX     = torsoW / 2 + VS;   // flush outside broad shoulders (5.5*VS)
+        const armSpacingX     = torsoW / 2 + VS;   // arm inner edge flush with body edge (5*VS)
         const upperArmCenterY = bodyTop;             // shoulder pivot — arm hangs down from here
-        const forearmCenterY  = bodyTop - 4.5*VS;   // midpoint of full arm (unused for IM)
-        // Head: compact carved stone head with subtle neck recess (was 9×8×8 boulder hiding torso)
-        const headW = 7*VS, headH = 6*VS, headD = 7*VS, neckGap = 0.5*VS;
+        const forearmCenterY  = bodyTop - 5*VS;     // midpoint of full arm (unused for IM)
+        // Head: large friendly rounded boulder (restored from a33ac6c)
+        const headW = 9*VS, headH = 8*VS, headD = 8*VS, neckGap = 0;
         const headCenterY = bodyTop + neckGap + headH / 2;
         // No hair, halo, wings
         const hairTopW = 0.001, hairTopH = 0.001, hairTopD = 0.001, hairTopLocalY = 0;
@@ -512,16 +513,16 @@ registerSkin({
     },
 
     typeVariants: ['magma', 'ice', 'forest', 'ancient'],
-    coreColors: new Set([0xff6a2b, 0x22eeff, 0x34f5c5, 0xffe854]),
+    coreColors: new Set([0xff2e00, 0x00ffff, 0x1bf2bd, 0xfff038]),
 
     im: {
         showHalo:      false,
         showWings:     false,
         showHairSides: false,
         showNose:      false,
-        pelvisColor:   0x5c646d,
-        pantsColor:    0x5c646d,
-        feetColor:     0x4b525a,
+        pelvisColor:   0x4c5258,
+        pantsColor:    0x4c5258,
+        feetColor:     0x3c4146,
     },
 
     voxelSize: 0.058,
@@ -543,140 +544,73 @@ registerSkin({
             h = Math.imul(h ^ (h >>> 13), 1274126177);
             return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
         };
-        const pickStone = (partId, x, y, z) => STONE[hash01(partId, x, y, z) < 0.68 ? 0 : 1];
-        const pickMoss  = (partId, x, y, z) => MOSS [hash01(partId + 9, x, y, z) < 0.60 ? 0 : 1];
+        const pickStone = (partId, x, y, z) => STONE[hash01(partId, x, y, z) < 0.62 ? 0 : 1];
+        const pickMoss  = (partId, x, y, z) => MOSS [hash01(partId + 9, x, y, z) < 0.58 ? 0 : 1];
 
         // ── HEAD-LOCAL ─────────────────────────────────────────────────────
-        // Compact carved stone head (7×6×7 with chamfered corners) — pivot at face center
-        for (let x = -3; x <= 3; x++) for (let y = -3; y <= 2; y++) for (let z = -3; z <= 3; z++) {
-            const manhattan = Math.abs(x) + Math.abs(y) + Math.abs(z);
-            if (manhattan >= 8) continue; // chamfered corners
-            // Recessed visor channel across front brow (z=3 carved out, visor sits at z=2)
-            if (z === 3 && x >= -2 && x <= 2 && (y === -1 || y === 0)) continue;
-            if (z === 2 && x >= -2 && x <= 2 && (y === -1 || y === 0)) {
-                const isOptic = (y === -1) && (
-                    typeKey === 'ancient' ? (x >= -1 && x <= 1)
-                    : typeKey === 'magma' ? (x >= -2 && x <= 2)
-                    : typeKey === 'forest' ? (Math.abs(x) === 2 || Math.abs(x) === 1)
-                    : (x !== 0)
-                );
-                push(x, y, z, isOptic ? CORE : GOLEM_VISOR, 'head');
-                continue;
+        // Friendly rounded boulder sphere (r < 4.2) centered at (0,0,0) — restored from a33ac6c
+        for (let x = -4; x <= 4; x++) for (let y = -4; y <= 4; y++) for (let z = -4; z <= 4; z++) {
+            if (Math.sqrt(x*x + y*y + z*z) >= 4.2) continue;
+            // Warm recessed eye sockets (symmetric at x=-2 and x=1, y=0..1, z=4 hollowed)
+            if (z === 4 && (x === -2 || x === 1) && (y === 0 || y === 1)) continue;
+            // Two soft glowing eyes tucked inside sockets (no robotic visor bar)
+            if (z === 3 && (x === -2 || x === 1) && (y === 0 || y === 1)) {
+                push(x, y, z, CORE, 'head'); continue;
             }
-            const isTopCap = y === 2 && (
-                (typeKey === 'forest' && hash01(1, x, y, z) > 0.25) ||
-                (typeKey === 'ancient' && (Math.abs(x) === 2 || Math.abs(z) === 2)) ||
-                (typeKey === 'ice' && z <= 0 && hash01(1, x, y, z) > 0.35)
-            );
-            if (hash01(2, x, y, z) >= density && Math.abs(x) === 3 && Math.abs(z) === 3) continue;
-            push(x, y, z, isTopCap ? pickMoss(1, x, y, z) : (y === -3 ? STONE[1] : pickStone(1, x, y, z)), 'head');
+            // Generous top-cap accent creep so each type reads clearly from top-down camera
+            const isMoss = y > 2 || (y > 1 && hash01(1, x, y, z) > 0.35);
+            // Subtle handmade weathering chips (keep eyes & inner core solid)
+            if (hash01(2, x, y, z) >= density && (Math.abs(x) >= 3 || Math.abs(z) >= 3)) continue;
+            push(x, y, z, isMoss ? pickMoss(1, x, y, z) : pickStone(1, x, y, z), 'head');
         }
 
-        // Per-type head silhouette crowns (read cleanly from top-down isometric angle)
+        // Subtle organic crown nuance per type at y = 5 (sits cleanly above r < 4.2 sphere — zero overlap)
         if (typeKey === 'forest') {
-            // Tiny sprout rising from left crown
-            push(-1, 3, 0, MOSS[0], 'head');
-            push(-1, 4, 0, MOSS[1], 'head');
-            push(-2, 4, 0, MOSS[1], 'head');
-            push( 0, 4, 1, MOSS[1], 'head');
-        } else if (typeKey === 'magma') {
-            // Swept basalt brow horns + ember crown crack
-            push(-3, 3, 0, STONE[1], 'head'); push(-4, 4, -1, STONE[0], 'head');
-            push( 3, 3, 0, STONE[1], 'head'); push( 4, 4, -1, STONE[0], 'head');
-            push( 0, 3, 0, MOSS[0], 'head');
+            // Little two-leaf moss sprout on crown
+            push(-1, 5, 0, MOSS[1], 'head');
+            push( 1, 5, 0, MOSS[0], 'head');
         } else if (typeKey === 'ice') {
-            // 3-spire crystal crown along rear crest
-            push( 0, 3, -1, MOSS[0], 'head'); push(0, 4, -1, MOSS[0], 'head'); push(0, 5, -1, MOSS[0], 'head');
-            push(-2, 3, -1, MOSS[1], 'head'); push(-2, 4, -1, MOSS[0], 'head');
-            push( 2, 3, -1, MOSS[1], 'head'); push( 2, 4, -1, MOSS[0], 'head');
+            // Gentle frosted snow crystal peak
+            push(0, 5, 0, MOSS[0], 'head');
+        } else if (typeKey === 'magma') {
+            // Warm glowing ember vent on crown
+            push( 0, 5, 0, MOSS[0], 'head');
+            push(-1, 5, 0, MOSS[1], 'head');
         } else if (typeKey === 'ancient') {
-            // Floating brass relic crest ring hovering above crown
-            const ringPts = [[-2,0],[2,0],[0,-2],[0,2],[-2,-1],[2,-1],[-1,2],[1,2],[-1,-2],[1,-2]];
-            for (const [rx, rz] of ringPts) push(rx, 4, rz, MOSS[0], 'head');
+            // Warm sunlit gold temple-stone crest
+            push(-1, 5, 0, MOSS[0], 'head');
+            push( 0, 5, 0, MOSS[0], 'head');
+            push( 1, 5, 0, MOSS[0], 'head');
         }
 
         // ── BODY-LOCAL ─────────────────────────────────────────────────────
-        // Broad sculpted torso (9×7×5 with chamfered bottom/corners)
-        for (let x = -4; x <= 4; x++) for (let y = -3; y <= 3; y++) for (let z = -2; z <= 2; z++) {
-            // Narrow slightly toward waist (y <= -2) and bevel outer corners
-            const maxX = y <= -2 ? 3 : 4;
-            if (Math.abs(x) > maxX) continue;
-            if (Math.abs(x) === 4 && Math.abs(z) === 2) continue;
-            // Recessed glowing chest core rune on front torso
-            if (z === 2 && x === 0 && (y === 0 || y === 1)) {
-                push(x, y, z, CORE, 'body');
-                continue;
-            }
-            if (z === 2 && Math.abs(x) === 1 && (y === 0 || y === 1)) {
-                push(x, y, z, GOLEM_VISOR, 'body');
-                continue;
-            }
-            // Magma diagonal ember seam across chest
-            if (typeKey === 'magma' && z === 2 && (
-                (x === -2 && y === 2) || (x === -1 && y === 1) || (x === 1 && y === -1) || (x === 2 && y === -2)
-            )) {
-                push(x, y, z, MOSS[0], 'body');
-                continue;
-            }
-            // Ancient gold-inlay collar + vertical relic strip
-            if (typeKey === 'ancient' && ((y === 3 && Math.abs(z) >= 1) || (z === 2 && x === 0 && y === -1))) {
-                push(x, y, z, MOSS[0], 'body');
-                continue;
-            }
-            // Forest asymmetric moss shoulder mantle on left upper shoulder
-            if (typeKey === 'forest' && x <= -1 && y >= 2) {
-                push(x, y, z, pickMoss(3, x, y, z), 'body');
-                continue;
-            }
-            // Ice bright frosted upper chest plate
-            if (typeKey === 'ice' && z === 2 && y >= 2 && Math.abs(x) <= 2) {
-                push(x, y, z, MOSS[0], 'body');
-                continue;
-            }
-            push(x, y, z, y === -3 ? STONE[1] : pickStone(3, x, y, z), 'body');
+        // Rounded ellipsoid boulder torso centered at (0,0,0), half-axes (3, 3.5, 2.5)
+        for (let x = -3; x <= 3; x++) for (let y = -3; y <= 3; y++) for (let z = -2; z <= 2; z++) {
+            if ((x*x) / 9 + (y*y) / 12.25 + (z*z) / 6.25 >= 1) continue;
+            const isMoss = y >= 1 && hash01(3, x, y, z) > 0.52;
+            if (hash01(4, x, y, z) >= density && Math.abs(x) >= 3) continue;
+            push(x, y, z, isMoss ? pickMoss(3, x, y, z) : pickStone(3, x, y, z), 'body');
         }
 
-        // Per-type shoulder / dorsal silhouette accents on torso
-        if (typeKey === 'magma') {
-            // Stepped angular basalt pauldrons
-            for (const sx of [-4, 4]) {
-                push(sx, 4, 0, STONE[0], 'body');
-                push(sx + Math.sign(sx), 3, 0, STONE[1], 'body');
-                push(sx, 3, -1, MOSS[1], 'body');
-            }
-        } else if (typeKey === 'forest') {
-            // Asymmetric mossy shoulder cap
-            push(-4, 4, 0, MOSS[0], 'body');
-            push(-3, 4, 0, MOSS[1], 'body');
-            push(-3, 4, -1, MOSS[0], 'body');
-        } else if (typeKey === 'ice') {
-            // Dorsal crystal ridge along back
-            push(0, 4, -2, MOSS[0], 'body');
-            push(0, 3, -3, MOSS[0], 'body');
-            push(0, 2, -3, MOSS[1], 'body');
-            push(0, 1, -3, MOSS[1], 'body');
-        } else if (typeKey === 'ancient') {
-            // Squared marble-and-gold epaulettes
-            push(-4, 4, 0, MOSS[0], 'body');
-            push( 4, 4, 0, MOSS[0], 'body');
-        }
+        // Simple organic shoulder bumps (restored from a33ac6c / voxelchar03)
+        push(-3, 3, 0, pickStone(3, -3, 3, 0), 'body'); push(-3, 4, 0, pickMoss(3, -3, 4, 0), 'body');
+        push( 3, 3, 0, pickStone(3,  3, 3, 0), 'body'); push( 3, 4, 0, pickMoss(3,  3, 4, 0), 'body');
 
         // ── PELVIS-LOCAL ────────────────────────────────────────────────────
         for (let x = -3; x <= 3; x++) for (let y = -1; y <= 1; y++) for (let z = -2; z <= 2; z++) {
-            if (Math.abs(x) === 3 && Math.abs(z) === 2) continue;
-            push(x, y, z, y === 1 ? STONE[1] : pickStone(4, x, y, z), 'pelvis');
+            if (hash01(5, x, y, z) >= density && Math.abs(x) === 3 && Math.abs(z) === 2) continue;
+            push(x, y, z, pickStone(5, x, y, z), 'pelvis');
         }
 
         // ── ARMS-LOCAL ──────────────────────────────────────────────────────
-        // Full arm column: y=[0..−9] hanging from shoulder pivot (upperArmCenterY=bodyTop).
-        // Slightly broader upper shoulder cap + sturdy fist cuff at bottom.
-        for (let y = -9; y <= 0; y++) {
+        // Full arm column: y=[0..−10] hanging from shoulder pivot (upperArmCenterY=bodyTop).
+        // Combines upper arm (y=[0..−6]) + forearm (y=[−6..−10]) as one sturdy boulder arm.
+        for (let y = -10; y <= 0; y++) {
             for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) {
                 if (x*x + z*z > 2) continue;
-                const isCuff = y === -8 || y === -9;
-                const isShoulderAccent = y === 0 && (typeKey === 'ancient' || typeKey === 'forest');
-                push(x, y, z, isShoulderAccent ? MOSS[0] : (isCuff ? STONE[1] : pickStone(5, x, y, z)), 'armL');
-                push(x, y, z, (y === 0 && typeKey === 'ancient') ? MOSS[0] : (isCuff ? STONE[1] : pickStone(6, x, y, z)), 'armR');
+                if (hash01(6, x, y, z) >= density && y < -1 && y > -9) continue;
+                push(x, y, z, pickStone(6, x, y, z), 'armL');
+                push(x, y, z, pickStone(7, x, y, z), 'armR');
             }
         }
 
@@ -684,8 +618,8 @@ registerSkin({
         for (let y = -1; y <= 1; y++) {
             for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) {
                 if (x*x + z*z > 2) continue;
-                push(x, y, z, pickStone(7, x, y, z), 'legL');
-                push(x, y, z, pickStone(8, x, y, z), 'legR');
+                push(x, y, z, pickStone(8, x, y, z), 'legL');
+                push(x, y, z, pickStone(9, x, y, z), 'legR');
             }
         }
 
@@ -693,18 +627,18 @@ registerSkin({
         for (let y = -1; y <= 1; y++) {
             for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) {
                 if (x*x + z*z > 2) continue;
-                const isMossL = y === -1 && hash01(10, x, y, z) > 0.5;
-                const isMossR = y === -1 && hash01(11, x, y, z) > 0.5;
+                const isMossL = y === -1 && hash01(10, x, y, z) > 0.48;
+                const isMossR = y === -1 && hash01(11, x, y, z) > 0.48;
                 push(x, y, z, isMossL ? pickMoss(10, x, y, z) : pickStone(10, x, y, z), 'shinL');
                 push(x, y, z, isMossR ? pickMoss(11, x, y, z) : pickStone(11, x, y, z), 'shinR');
             }
         }
 
         // ── FEET-LOCAL ───────────────────────────────────────────────────────
-        // Wide flat stumps 3×1×3
+        // Wide flat stumps 3×1×3 with accent dusting
         for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) {
-            const isMossL = hash01(12, x, 0, z) > 0.55;
-            const isMossR = hash01(13, x, 0, z) > 0.55;
+            const isMossL = hash01(12, x, 0, z) > 0.45;
+            const isMossR = hash01(13, x, 0, z) > 0.45;
             push(x, 0, z, isMossL ? pickMoss(12, x, 0, z) : pickStone(12, x, 0, z), 'footL');
             push(x, 0, z, isMossR ? pickMoss(13, x, 0, z) : pickStone(13, x, 0, z), 'footR');
         }
