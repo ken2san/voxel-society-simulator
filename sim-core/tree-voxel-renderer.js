@@ -65,9 +65,11 @@ function makeGroup(voxels, innerSize, x, y, z, isVisible) {
 }
 
 // ── WOOD block: cylindrical bark trunk section ────────────────────────────────
-// WVS=0.14, R=2.5 → diameter ~0.70u, 7 voxels tall → 0.98u height
-const WVS = 0.14;
-const WVI = WVS * 0.93;
+// Exact 7-row subdivision (WVS = 1/7, WVI = WVS) spans [-0.5, +0.5] flush so
+// vertically stacked WOOD blocks meet seamlessly with zero sky-showing gap
+// and zero extra draw calls or vertices.
+const WVS = 1 / 7;
+const WVI = WVS;
 
 export function buildWoodGroup(type, x, y, z, isVisible) {
     const rng    = makeRng(x, y, z);
@@ -79,9 +81,14 @@ export function buildWoodGroup(type, x, y, z, isVisible) {
             for (let iz = -3; iz <= 3; iz++) {
                 const d = Math.sqrt(ix * ix + iz * iz);
                 if (d > R) continue;
-                if (rng() < 0.04) continue;  // 4% random chip-out for texture
-
                 const atEdge = d > R - 0.9;
+                // Skip strictly enclosed interior core (all 4 cardinal neighbors at d=1 and
+                // top/bottom caps at |iy|===3 are never chipped), offsetting boundary-row tris.
+                if (ix === 0 && iz === 0 && Math.abs(iy) < 3) continue;
+                // Keep top/bottom boundary rows (|iy|===3) and inner core solid so
+                // stacked trunk blocks never open gaps; chip only middle outer bark.
+                if (atEdge && Math.abs(iy) < 3 && rng() < 0.04) continue;
+
                 const palette = atEdge ? BARK_EDGE : BARK_BASE;
                 const col = palette[Math.floor(rng() * palette.length)];
                 voxels.push({ x: ix * WVS, y: iy * WVS, z: iz * WVS, color: col });
