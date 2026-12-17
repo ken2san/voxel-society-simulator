@@ -1,6 +1,6 @@
 # Voxel Society Simulator - Development Roadmap
 
-_Last updated: 2026-09-18_
+_Last updated: 2026-12-17_
 
 ---
 
@@ -173,6 +173,24 @@ Potential themes:
 - Persistence and replay
 - Remote API/backend services
 - Multi-session orchestration
+
+---
+
+## Dec 2026 Emergence, Movement & Visual Upgrade (2026-12-16 → 2026-12-17)
+
+- **Production URL**: `https://voxel-society-simulator.vercel.app/` (GitHub `ken2san/voxel-society-simulator`, `origin/main` at `1666064`).
+- **Shipped (`5ec0fdf..1666064`, all Claude diff-reviewed GO)**:
+  - **Lighting, Palette, UI & Character Warmth** (`5ec0fdf..9a4b37a`, `93a66a3..ecc47ef`): rim light + `PCFSoftShadowMap`, sky dome/fog/plinth, A3 micro-pills, frosted slate-glass UI, warm boulder golems & chibi angel/reaper restored from `sandbox/voxelchar01..05.html`, warm vibrant palette fix, tree trunk gap fix.
+  - **Stage 0 Telemetry** (`d8f8978`): shared sample builders, `cohortTraitStats`, movement baselines.
+  - **M2 Uncertainty Hesitation & Bounded Re-planning** (`6778db2`).
+  - **M5 Wandering vs. Purposeful Gait** (`9d7a918`): flat-only 1-tile meander, O(1) curious glance pauses, preserved climb/drop hop and gravity feel (watch item before M3: d4 abandoned food re-decisions/capita rose slightly while meals stayed flat).
+  - **Step 1 — E1 Local Social Imitation & Emergent Cultural Building Styles** (`7adea36`): Step 0 building inventory (`.ada/agy-building-inventory.md`), dt-scaled habit decay/imitation + vertical inheritance (3-step params), `worldHouseRecords` persisted build-time style registry, 4 distinct warm handmade voxel house styles (`social`, `forage`, `explore`, `rest`, Wood & Stone, 0 extra draw calls).
+  - **Step 2 — W1 Builder-Fatigue Fix & Emergent Functional Village Structures** (`1666064`, Kenji ecology + push approval 2026-12-17 10:43 EST): Step 0 food/resource/craft inventory (`.ada/agy-step2-inventory.md`), W1 builder-fatigue bias fix (25s-fresh `_preBuildHabits` + neighbor fallback), emergent Tended Farmland Plots & Craft Workshops (4 3-step params, 1 draw each, `addBlock` overlap guard, cumulative totals, 15/15 unit tests + 0 stalls/0 starvation across 5m & 3×10m winter benchmarks).
+- **Next / Backlog Candidates** (see `.ada/agy-fun-proposal-1.md` Rev 6):
+  - Movement pillar: M1, M3 (with M5 abandoned food re-decision logging), M4.
+  - Emergence & legibility: E2–E4, L1–L4.
+  - Deferred polish: Reaper motion polish, optional cosmetic skip for fruit spawning on workshop tiles.
+- **Standing Process Rule (2026-12-17)**: Always complete an inventory of existing mechanics/structures/assets before designing or adding new features.
 
 ---
 
