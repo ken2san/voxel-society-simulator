@@ -366,6 +366,10 @@ function renderCharacterDetail() {
         habitImitationRate:                 0.06,
         habitDecayRate:                     0.008,
         habitInheritanceWeight:             0.35,
+        farmlandEmergenceChance:            0.18,
+        farmlandGrowthIntervalSeconds:      45,
+        workshopEmergenceChance:            0.22,
+        workshopEfficiencyBonus:            0.25,
         recentDigCooldownMs:                10000,
         digActionCooldown:                  2200,
         worldReservationTTL:                5000,
@@ -1852,6 +1856,10 @@ function renderCharacterDetail() {
     addCultureSlider('habitImitationRate', '🤝 Habit Imitation Rate:', 0, 0.3, 0.01);
     addCultureSlider('habitDecayRate', '⏳ Habit Decay Rate:', 0, 0.05, 0.002);
     addCultureSlider('habitInheritanceWeight', '🧬 Habit Inheritance:', 0, 0.8, 0.05);
+    addCultureSlider('farmlandEmergenceChance', '🌱 Farmland Emergence:', 0, 0.6, 0.02);
+    addCultureSlider('farmlandGrowthIntervalSeconds', '🌾 Farmland Growth (s):', 15, 120, 5);
+    addCultureSlider('workshopEmergenceChance', '🛠️ Workshop Emergence:', 0, 0.6, 0.02);
+    addCultureSlider('workshopEfficiencyBonus', '⚒️ Workshop Efficiency:', 0, 0.6, 0.05);
 
     const initialDistrictMode = [1, 4, 16].includes(Number(sidebarParams.districtMode)) ? Number(sidebarParams.districtMode) : 1;
     const getPopulationCapacityByDistrictMode = (mode) => {

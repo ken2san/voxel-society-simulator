@@ -183,6 +183,8 @@ export function buildWorldSample({
     now = Date.now(),
     worldData,
     houseRecords = null,
+    functionalStructures = null,
+    functionalStructureTotals = null,
     characters = [],
     districtMode = 1,
     activeDistrictIndex = 0,
@@ -421,6 +423,12 @@ export function buildWorldSample({
 
     const houseStylesGlobal = { social: 0, forage: 0, explore: 0, rest: 0, total: 0 };
     const houseStylesByDistrict = new Map();
+    const w1StyleStats = {
+        social:  { n: 0, eSum: 0, rSum: 0 },
+        forage:  { n: 0, eSum: 0, rSum: 0 },
+        explore: { n: 0, eSum: 0, rSum: 0 },
+        rest:    { n: 0, eSum: 0, rSum: 0 },
+    };
     if (houseRecords && typeof houseRecords.values === 'function') {
         for (const rec of houseRecords.values()) {
             if (!rec) continue;
@@ -434,11 +442,60 @@ export function buildWorldSample({
             if (houseStylesGlobal[st] !== undefined) {
                 houseStylesGlobal[st] += 1;
                 dCounts[st] += 1;
+                if (w1StyleStats[st] && Number.isFinite(rec.builderEnergy)) {
+                    w1StyleStats[st].n += 1;
+                    w1StyleStats[st].eSum += rec.builderEnergy;
+                    w1StyleStats[st].rSum += Number(rec.builderAdaptRest || 0);
+                }
             }
             houseStylesGlobal.total += 1;
             dCounts.total += 1;
         }
     }
+    const w1HouseDiagnostics = {};
+    for (const st of BUILDING_STYLES) {
+        const b = w1StyleStats[st];
+        w1HouseDiagnostics[st] = b.n > 0
+            ? { count: b.n, avgBuilderEnergy: round2(b.eSum / b.n), avgBuilderAdaptRest: round3(b.rSum / b.n) }
+            : { count: 0, avgBuilderEnergy: null, avgBuilderAdaptRest: null };
+    }
+
+    // ── Step 2 Functional Village Structures snapshot ────────────────────────
+    const structuresGlobal = { farmland: 0, workshop: 0, total: 0, farmlandYields: 0, workshopUses: 0 };
+    const structuresByDistrict = new Map();
+    if (functionalStructures && typeof functionalStructures.values === 'function') {
+        for (const rec of functionalStructures.values()) {
+            if (!rec) continue;
+            const dIdx = Number.isFinite(rec.districtIndex) ? rec.districtIndex : 0;
+            if (!structuresByDistrict.has(dIdx)) {
+                structuresByDistrict.set(dIdx, { index: dIdx, farmland: 0, workshop: 0, total: 0, farmlandYields: 0, workshopUses: 0 });
+            }
+            const dRec = structuresByDistrict.get(dIdx);
+            if (rec.type === 'farmland') {
+                structuresGlobal.farmland += 1;
+                structuresGlobal.farmlandYields += Number(rec.yieldCount || 0);
+                dRec.farmland += 1;
+                dRec.farmlandYields += Number(rec.yieldCount || 0);
+            } else if (rec.type === 'workshop') {
+                structuresGlobal.workshop += 1;
+                structuresGlobal.workshopUses += Number(rec.usesCount || 0);
+                dRec.workshop += 1;
+                dRec.workshopUses += Number(rec.usesCount || 0);
+            }
+            structuresGlobal.total += 1;
+            dRec.total += 1;
+        }
+    }
+    const structures = {
+        ...structuresGlobal,
+        farmlandYields: functionalStructureTotals
+            ? Math.max(structuresGlobal.farmlandYields, Number(functionalStructureTotals.farmlandYields || 0))
+            : structuresGlobal.farmlandYields,
+        workshopUses: functionalStructureTotals
+            ? Math.max(structuresGlobal.workshopUses, Number(functionalStructureTotals.workshopUses || 0))
+            : structuresGlobal.workshopUses,
+        byDistrict: [...structuresByDistrict.values()].sort((a, b) => a.index - b.index),
+    };
 
     const districtCentroids = [];
     const byDistrict = [];
@@ -524,6 +581,7 @@ export function buildWorldSample({
         farHabitL2: farHabitL2 !== null ? round3(farHabitL2) : null,
         localClusteringRatio,
         houseStyles: houseStylesGlobal,
+        w1HouseDiagnostics,
         byDistrict,
     };
 
@@ -540,6 +598,7 @@ export function buildWorldSample({
         socialTrends,
         movement,
         culture,
+        structures,
         districtMode,
         activeDistrictIndex,
         activeDistrict: districts[activeDistrictIndex] ?? null,
@@ -793,6 +852,7 @@ export function computeCulturalSummary({ samples = [], worldSamples = [], durati
         localClusteringRatioMean: clusterVals.length ? round3(avg(clusterVals)) : null,
         localClusteringRatioFinal: clusterVals.length ? clusterVals[clusterVals.length - 1] : null,
         houseStyleCountsFinal: lastWorld?.houseStyles ?? null,
+        w1HouseDiagnosticsFinal: lastWorld?.w1HouseDiagnostics ?? null,
         houseStylesByDistrictFinal: lastWorld?.byDistrict
             ? lastWorld.byDistrict.map(d => ({
                 index: d.index,
@@ -803,5 +863,37 @@ export function computeCulturalSummary({ samples = [], worldSamples = [], durati
             }))
             : [],
         cohortHabitsByGeneration,
+    };
+}
+
+/**
+ * Pure post-processing summarizing Step 2 emergent functional village structures
+ * (Tended Farmland Plots & Craft Workshops): counts, emergence timings, yields,
+ * workshop-assisted work counts, and per-district breakdown.
+ */
+export function computeFunctionalStructuresSummary({ worldSamples = [], recStart = null } = {}) {
+    let firstFarmlandSec = null;
+    let firstWorkshopSec = null;
+    let lastStructures = null;
+    const t0 = Number.isFinite(recStart) ? recStart : (worldSamples[0]?.t ?? 0);
+
+    for (const ws of worldSamples) {
+        const st = ws?.structures;
+        if (!st) continue;
+        lastStructures = st;
+        const sec = Math.max(0, Math.round(((ws.t ?? t0) - t0) / 1000));
+        if (firstFarmlandSec === null && (st.farmland || 0) > 0) firstFarmlandSec = sec;
+        if (firstWorkshopSec === null && (st.workshop || 0) > 0) firstWorkshopSec = sec;
+    }
+
+    return {
+        farmlandFinal: lastStructures?.farmland ?? 0,
+        workshopFinal: lastStructures?.workshop ?? 0,
+        totalFinal: lastStructures?.total ?? 0,
+        firstFarmlandSec,
+        firstWorkshopSec,
+        farmlandYieldsTotal: lastStructures?.farmlandYields ?? 0,
+        workshopUsesTotal: lastStructures?.workshopUses ?? 0,
+        byDistrictFinal: lastStructures?.byDistrict ?? [],
     };
 }

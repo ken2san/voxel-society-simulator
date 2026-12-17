@@ -217,7 +217,11 @@ function createTelemetryRuntime(windowRef) {
                     wanderPauseChance: windowRef.wanderPauseChance,
                     habitImitationRate: windowRef.habitImitationRate,
                     habitDecayRate: windowRef.habitDecayRate,
-                    habitInheritanceWeight: windowRef.habitInheritanceWeight
+                    habitInheritanceWeight: windowRef.habitInheritanceWeight,
+                    farmlandEmergenceChance: windowRef.farmlandEmergenceChance,
+                    farmlandGrowthIntervalSeconds: windowRef.farmlandGrowthIntervalSeconds,
+                    workshopEmergenceChance: windowRef.workshopEmergenceChance,
+                    workshopEfficiencyBonus: windowRef.workshopEfficiencyBonus
                 },
                 population: {
                     ...stats,
@@ -389,6 +393,10 @@ const {
     worldData,
     worldHouseRecords,
     clearHouseRecords,
+    worldFunctionalStructures,
+    functionalStructureTotals,
+    clearFunctionalStructures,
+    tickFunctionalStructures,
     resetNextCharacterId,
     setDistrictMode,
     setActiveDistrict,
@@ -429,6 +437,7 @@ resetNextCharacterId();
 characters.length = 0;
 worldData.clear();
 if (typeof clearHouseRecords === 'function') clearHouseRecords();
+if (typeof clearFunctionalStructures === 'function') clearFunctionalStructures();
 if (typeof setDistrictMode === 'function') setDistrictMode(districtMode);
 if (typeof setActiveDistrict === 'function') setActiveDistrict(activeDistrictIndex);
 generateTerrain();
@@ -497,6 +506,8 @@ for (let tick = 0; tick < options.ticks; tick++) {
 
     // Fruit regeneration (mirrors the animate() loop in the browser)
     if (typeof tickFruitRegen === 'function') tickFruitRegen(options.dt);
+    // Functional village structures (farmland crop growth, mirrors animate())
+    if (typeof tickFunctionalStructures === 'function') tickFunctionalStructures(options.dt);
     // Curio regeneration (mirrors the animate() loop in the browser)
     if (typeof tickCurioRegen === 'function') tickCurioRegen(options.dt);
 
@@ -505,6 +516,8 @@ for (let tick = 0; tick < options.ticks; tick++) {
             now: Date.now(),
             worldData,
             houseRecords: worldHouseRecords,
+            functionalStructures: worldFunctionalStructures,
+            functionalStructureTotals,
             characters,
             districtMode,
             activeDistrictIndex,

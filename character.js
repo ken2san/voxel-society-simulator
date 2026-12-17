@@ -1,6 +1,6 @@
 // --- 落下先が安全か（抜け出せるか）判定 ---
 
-import { worldData, worldTime, BLOCK_TYPES, ITEM_TYPES, blockMaterials, gridSize, findGroundY, addBlock, removeBlock, spawnCharacter, maxHeight, pickDistrictMoveTargetForCharacter, forEachWorldKeyOfTypes, addDecompositionSite, registerHouseRecord, getDistrictIndexForPosition, camera, renderer } from './world.js';
+import { worldData, worldTime, BLOCK_TYPES, ITEM_TYPES, blockMaterials, gridSize, findGroundY, addBlock, removeBlock, spawnCharacter, maxHeight, pickDistrictMoveTargetForCharacter, forEachWorldKeyOfTypes, addDecompositionSite, registerHouseRecord, getDistrictIndexForPosition, getLocalBuildingCultureSummary, worldFunctionalStructures, registerFunctionalStructure, findFunctionalStructureSpot, getWorkshopEfficiencyBonus, recordWorkshopUse, camera, renderer } from './world.js';
 import { decideNextAction_rulebase } from './sim-core/AI_rulebase.js';
 import { decideNextAction_utility } from './sim-core/AI_utility.js';
 import { chooseClosestTarget, simpleNeedsPriority } from './character_ai.js';
@@ -141,6 +141,8 @@ class Character {
                                 style,
                                 cultureSnapshot,
                                 builderId: this.id,
+                                builderEnergy: Math.round(Number(this.needs?.energy ?? 0)),
+                                builderAdaptRest: Math.round((Number(this.adaptiveTendencies?.rest) || 0) * 1000) / 1000,
                                 districtIndex: typeof getDistrictIndexForPosition === 'function'
                                     ? getDistrictIndexForPosition(pos)
                                     : 0,
@@ -181,6 +183,7 @@ class Character {
         this.provisionalHome = null;
         if (type === 'wood' || type === 'stone') {
             this.buildCount = (this.buildCount || 0) + 1;
+            this._tryEmergeWorkshop(pos);
         }
         this.learn && this.learn({ type: 'BUILT_HOME' });
         // フラグリセット
@@ -202,6 +205,8 @@ class Character {
         this.log(`Construction complete! type=${type} buildCount=${this.buildCount || 0}`, this.homePosition);
         this._buildingProgress = 0;
         this._buildingStage = 0;
+        this._preBuildHabits = null;
+        this._preBuildHabitsAt = null;
         this._diggingProgress = 0;
         this._diggingStage = 0;
         this.state = 'idle';
@@ -807,6 +812,7 @@ class Character {
                     this.fatReserve = Math.min(fatReserveCap, (this.fatReserve || 0) + _eatOverflow * fatOverflowConversionRate);
                 }
                 this.learn && this.learn({ type: 'ATE_FOOD', inDanger });
+                this._tryEmergeFarmland(this.gridPos);
                 if (this._knownFoodSpots) this._knownFoodSpots.set(key, Date.now());
                 this.eatCount = (this.eatCount || 0) + 1;
                 if (this._foodSeekStartedAt != null) {
@@ -863,6 +869,17 @@ class Character {
         if (!this._choppingProgress) {
             this._choppingProgress = 0;
             this._choppingStage = 0;
+            // W1: snapshot pre-labor habits before heavy-labor CHOP_WOOD/BUILD_HOME
+            // energy drain spikes adapt.rest via ENERGY_STRESS.
+            if (!this.homePosition && this.adaptiveTendencies) {
+                const _eEm = (typeof window !== 'undefined' && Number.isFinite(Number(window.energyEmergencyThreshold)))
+                    ? Number(window.energyEmergencyThreshold) : 32;
+                const _stale = !this._preBuildHabits || (worldTime - (this._preBuildHabitsAt || 0)) > 25;
+                if (_stale && (this.needs?.energy ?? 100) > _eEm + 10) {
+                    this._preBuildHabits = { ...this.adaptiveTendencies };
+                    this._preBuildHabitsAt = worldTime;
+                }
+            }
         }
 
         const { x, y, z } = this.action.target;
@@ -883,7 +900,8 @@ class Character {
             const blockType = Object.values(BLOCK_TYPES).find(t => t.id === blockId);
             // 木ブロックまたは葉ブロックから木材を取得可能
             if (blockType && (blockType.name === 'Wood' || blockType.name === 'Leaf')) {
-                this._choppingProgress += 1;
+                const _wsChop = getWorkshopEfficiencyBonus(this.gridPos.x, this.gridPos.z);
+                this._choppingProgress += 1 + _wsChop.bonus;
 
                 // 段階的なアイコン表示（ブロックタイプに応じて変更）
                 let stages;
@@ -924,6 +942,8 @@ class Character {
                         this.showActionIcon('✅🪵', 3.0); // 木から木材1個取得
                     }
                     this.log(`Successfully chopped ${blockType.name} - got ${woodAdded} logs`, { x, y, z });
+                    if (_wsChop.workshop) recordWorkshopUse(_wsChop.workshop);
+                    this._tryEmergeWorkshop(this.gridPos);
 
                     this._choppingProgress = 0;
                     this._choppingStage = 0;
@@ -1106,7 +1126,8 @@ class Character {
         }
 
         // 段階的な制作プロセス
-        this._craftingProgress += 1;
+        const _wsCraft = getWorkshopEfficiencyBonus(this.gridPos.x, this.gridPos.z);
+        this._craftingProgress += 1 + _wsCraft.bonus;
 
         const stages = ['🔨', '🪚', '⚒️', '🛠️', '✨🔧'];
         const currentStage = Math.floor(this._craftingProgress / 4) % stages.length;
@@ -1137,6 +1158,8 @@ class Character {
             this.carriedItemMesh.visible = true;
             this.showActionIcon('🎉⚒️', 2.5);
             this.log('Tool crafting complete!', 'STONE_TOOL');
+            if (_wsCraft.workshop) recordWorkshopUse(_wsCraft.workshop);
+            this._tryEmergeWorkshop(this.gridPos);
 
             this._craftingProgress = 0;
             this._craftingStage = 0;
@@ -1227,6 +1250,15 @@ class Character {
         if (!this._buildingProgress) {
             this._buildingProgress = 0;
             this._buildingStage = 0;
+            if (this.adaptiveTendencies) {
+                const _eEm = (typeof window !== 'undefined' && Number.isFinite(Number(window.energyEmergencyThreshold)))
+                    ? Number(window.energyEmergencyThreshold) : 32;
+                const _stale = !this._preBuildHabits || (worldTime - (this._preBuildHabitsAt || 0)) > 25;
+                if (_stale && (this.needs?.energy ?? 100) > _eEm + 10) {
+                    this._preBuildHabits = { ...this.adaptiveTendencies };
+                    this._preBuildHabitsAt = worldTime;
+                }
+            }
             this.log('BUILD_HOME: construction started');
         }
 
@@ -1234,8 +1266,9 @@ class Character {
         const woodCount = this.inventory.filter(item => item === 'WOOD_LOG').length;
 
         if (woodCount > 0) {
-            // より慎重な建築進行（+1）
-            this._buildingProgress += 1;
+            // より慎重な建築進行（+1, boosted modestly near a Craft Workshop）
+            const _wsBuild = getWorkshopEfficiencyBonus(this.gridPos.x, this.gridPos.z);
+            this._buildingProgress += 1 + _wsBuild.bonus;
 
             // 段階的な建築アイコン表示
             const stages = ['🔨', '🏗️', '🧱', '🏠', '✨🏡'];
@@ -1287,6 +1320,7 @@ class Character {
                 }
 
                 // 共通化メソッドで家完成処理
+                if (_wsBuild.workshop) recordWorkshopUse(_wsBuild.workshop);
                 const bedPos = { ...this.gridPos };
                 this.completeHomeBuild('wood', bedPos);
 
@@ -3606,7 +3640,7 @@ class Character {
                 const spotKey = `${spot.x},${spot.y},${spot.z}`;
                 if (seen.has(spotKey)) continue;
                 seen.add(spotKey);
-                if (worldData.has(spotKey) || this.isOccupiedByOther(spot.x, spot.y, spot.z)) continue;
+                if (worldData.has(spotKey) || worldFunctionalStructures.has(spotKey) || this.isOccupiedByOther(spot.x, spot.y, spot.z)) continue;
 
                 const footingKey = `${spot.x},${spot.y - 1},${spot.z}`;
                 if (spot.y > 0 && !worldData.has(footingKey)) continue;
@@ -4062,21 +4096,16 @@ class Character {
     //   TRAIT_BLEND_WEIGHT = 0.25 (gentle colony-centered neighborhood trait tie-break
     //     so early pioneer houses reflect local disposition without fixed-anchor bias)
     _deriveCulturalBuildingStyle(pos) {
-        const adapt = this.adaptiveTendencies || { forage: 0, rest: 0, social: 0, explore: 0 };
+        const hasFreshPreBuild = !!(this._preBuildHabits && Number.isFinite(this._preBuildHabitsAt) && (worldTime - this._preBuildHabitsAt) <= 25);
+        const adapt = hasFreshPreBuild ? this._preBuildHabits : (this.adaptiveTendencies || { forage: 0, rest: 0, social: 0, explore: 0 });
         const pSelf = this.personality || {};
-        const groupSum = {
-            forage:  Number(adapt.forage)  || 0,
-            rest:    Number(adapt.rest)    || 0,
-            social:  Number(adapt.social)  || 0,
-            explore: Number(adapt.explore) || 0,
-        };
-        const traitSum = {
-            social:  Number(pSelf.sociality       ?? 0.65),
-            forage:  Number(pSelf.resourcefulness ?? 0.65),
-            explore: Number(pSelf.curiosity       ?? 0.65),
-            rest:    Number(pSelf.resilience      ?? 0.65),
-        };
-        let memberCount = 1;
+        const energyEmergency = (typeof window !== 'undefined' && Number.isFinite(Number(window.energyEmergencyThreshold)))
+            ? Number(window.energyEmergencyThreshold) : 32;
+        const builderFatigued = !hasFreshPreBuild && (Number(this.needs?.energy ?? 100) <= energyEmergency + 12);
+
+        const neighborHabitSum = { forage: 0, rest: 0, social: 0, explore: 0 };
+        const neighborTraitSum = { social: 0, forage: 0, explore: 0, rest: 0 };
+        let neighborCount = 0;
 
         const runtime = Character.getLiveCharacterRuntime();
         if (runtime?.spatialBuckets && pos) {
@@ -4101,27 +4130,39 @@ class Character {
                             const aff = this.relationships?.get(other.id) ?? 0;
                             const sameGroup = !!(this.groupId && other.groupId && this.groupId === other.groupId);
                             if (!sameGroup && aff < minFam) continue;
-                            groupSum.forage  += Number(other.adaptiveTendencies.forage)  || 0;
-                            groupSum.rest    += Number(other.adaptiveTendencies.rest)    || 0;
-                            groupSum.social  += Number(other.adaptiveTendencies.social)  || 0;
-                            groupSum.explore += Number(other.adaptiveTendencies.explore) || 0;
+                            neighborHabitSum.forage  += Number(other.adaptiveTendencies.forage)  || 0;
+                            neighborHabitSum.rest    += Number(other.adaptiveTendencies.rest)    || 0;
+                            neighborHabitSum.social  += Number(other.adaptiveTendencies.social)  || 0;
+                            neighborHabitSum.explore += Number(other.adaptiveTendencies.explore) || 0;
                             const po = other.personality || {};
-                            traitSum.social  += Number(po.sociality       ?? 0.65);
-                            traitSum.forage  += Number(po.resourcefulness ?? 0.65);
-                            traitSum.explore += Number(po.curiosity       ?? 0.65);
-                            traitSum.rest    += Number(po.resilience      ?? 0.65);
-                            memberCount += 1;
+                            neighborTraitSum.social  += Number(po.sociality       ?? 0.65);
+                            neighborTraitSum.forage  += Number(po.resourcefulness ?? 0.65);
+                            neighborTraitSum.explore += Number(po.curiosity       ?? 0.65);
+                            neighborTraitSum.rest    += Number(po.resilience      ?? 0.65);
+                            neighborCount += 1;
                         }
                     }
                 }
             }
         }
 
+        // W1: if builder lacks a calm pre-labor snapshot and is acutely fatigued from
+        // heavy labor, defer habit blend to calm local neighbors when available so
+        // transient ENERGY_STRESS does not misclassify the neighborhood as 'rest'.
+        const includeBuilderHabits = !builderFatigued || neighborCount === 0;
+        const habitDenom = neighborCount + (includeBuilderHabits ? 1 : 0);
         const cultureSnapshot = {
-            forage:  Math.round((groupSum.forage  / memberCount) * 1000) / 1000,
-            rest:    Math.round((groupSum.rest    / memberCount) * 1000) / 1000,
-            social:  Math.round((groupSum.social  / memberCount) * 1000) / 1000,
-            explore: Math.round((groupSum.explore / memberCount) * 1000) / 1000,
+            forage:  Math.round(((neighborHabitSum.forage  + (includeBuilderHabits ? (Number(adapt.forage)  || 0) : 0)) / habitDenom) * 1000) / 1000,
+            rest:    Math.round(((neighborHabitSum.rest    + (includeBuilderHabits ? (Number(adapt.rest)    || 0) : 0)) / habitDenom) * 1000) / 1000,
+            social:  Math.round(((neighborHabitSum.social  + (includeBuilderHabits ? (Number(adapt.social)  || 0) : 0)) / habitDenom) * 1000) / 1000,
+            explore: Math.round(((neighborHabitSum.explore + (includeBuilderHabits ? (Number(adapt.explore) || 0) : 0)) / habitDenom) * 1000) / 1000,
+        };
+        const memberCount = neighborCount + 1;
+        const traitSum = {
+            social:  neighborTraitSum.social  + Number(pSelf.sociality       ?? 0.65),
+            forage:  neighborTraitSum.forage  + Number(pSelf.resourcefulness ?? 0.65),
+            explore: neighborTraitSum.explore + Number(pSelf.curiosity       ?? 0.65),
+            rest:    neighborTraitSum.rest    + Number(pSelf.resilience      ?? 0.65),
         };
 
         // Compare local neighborhood habits AND traits symmetrically against the
@@ -4210,6 +4251,86 @@ class Character {
             if (v > best) { best = v; style = k; }
         }
         return { style, cultureSnapshot };
+    }
+
+    // Step 2: Emergent Tended Farmland / Garden Plot.
+    // Arises organically when a foraging character eats inside a settled
+    // neighborhood (>= 2 houses within radius 8) with local forage culture or
+    // food demand — zero scripted quotas or tribes.
+    // Structural constants (Hardcode Policy):
+    //   SETTLEMENT_RADIUS = 8 tiles (matches getLocalBuildingCultureSummary)
+    //   MIN_SETTLEMENT_HOUSES = 2 (requires a genuine village cluster)
+    //   MIN_STRUCTURE_SPACING = 4 / SAME_TYPE_RADIUS = 7 (natural spacing)
+    //   FORAGE_SIGNAL_GATE = adapt.forage > -0.06 || hunger < 72 (prevents idle spam in surplus)
+    //   PROB_WEIGHTS = base * (0.65 + forageShare * 1.1 + posForage * 0.8), capped at 0.85
+    _tryEmergeFarmland(originPos = this.gridPos) {
+        if (!originPos || this.state === 'dead') return null;
+        const baseRaw = (typeof window !== 'undefined' && window.farmlandEmergenceChance !== undefined)
+            ? Number(window.farmlandEmergenceChance) : 0.18;
+        const baseChance = Number.isFinite(baseRaw) ? Math.max(0, Math.min(1, baseRaw)) : 0.18;
+        if (baseChance <= 0) return null;
+
+        const summary = getLocalBuildingCultureSummary(originPos.x, originPos.z, 8);
+        if (!summary || summary.total < 2) return null;
+
+        const adapt = this.adaptiveTendencies || {};
+        const forageShare = summary.byStyle.forage / summary.total;
+        const hasForageSignal = summary.byStyle.forage >= 1
+            || (Number(adapt.forage) || 0) > -0.06
+            || (Number(this.needs?.hunger) || 100) < 72;
+        if (!hasForageSignal) return null;
+
+        const prob = Math.min(0.85, baseChance * (0.65 + forageShare * 1.1 + Math.max(0, Number(adapt.forage) || 0) * 0.8));
+        if (Math.random() >= prob) return null;
+
+        const spot = findFunctionalStructureSpot(originPos, 'farmland', { minSpacing: 4, sameTypeRadius: 7 });
+        if (!spot) return null;
+
+        const rec = registerFunctionalStructure(spot.x, spot.y, spot.z, {
+            type: 'farmland',
+            founderId: this.id,
+            localStyle: summary.dominantStyle,
+            districtIndex: typeof getDistrictIndexForPosition === 'function' ? getDistrictIndexForPosition(spot) : 0,
+            builtAt: worldTime,
+        });
+        this.showActionIcon('🌱', 1.6);
+        return rec;
+    }
+
+    // Step 2: Emergent Craft Workshop / Timber Bench.
+    // Arises organically when building, woodcutting, or tool-crafting inside a
+    // settled neighborhood (>= 2 houses within radius 8).
+    // Structural constants (Hardcode Policy):
+    //   SETTLEMENT_RADIUS = 8 / MIN_SETTLEMENT_HOUSES = 2
+    //   MIN_STRUCTURE_SPACING = 4 / SAME_TYPE_RADIUS = 9
+    //   PROB_WEIGHTS = base * (0.65 + craftCultureShare * 0.9 + toolBonus 0.35), capped at 0.85
+    _tryEmergeWorkshop(originPos = this.gridPos) {
+        if (!originPos || this.state === 'dead') return null;
+        const baseRaw = (typeof window !== 'undefined' && window.workshopEmergenceChance !== undefined)
+            ? Number(window.workshopEmergenceChance) : 0.22;
+        const baseChance = Number.isFinite(baseRaw) ? Math.max(0, Math.min(1, baseRaw)) : 0.22;
+        if (baseChance <= 0) return null;
+
+        const summary = getLocalBuildingCultureSummary(originPos.x, originPos.z, 8);
+        if (!summary || summary.total < 2) return null;
+
+        const craftCultureShare = (summary.byStyle.explore + summary.byStyle.forage) / summary.total;
+        const hasTool = Array.isArray(this.inventory) && this.inventory.includes('STONE_TOOL');
+        const prob = Math.min(0.85, baseChance * (0.65 + craftCultureShare * 0.9 + (hasTool ? 0.35 : 0)));
+        if (Math.random() >= prob) return null;
+
+        const spot = findFunctionalStructureSpot(originPos, 'workshop', { minSpacing: 4, sameTypeRadius: 9 });
+        if (!spot) return null;
+
+        const rec = registerFunctionalStructure(spot.x, spot.y, spot.z, {
+            type: 'workshop',
+            founderId: this.id,
+            localStyle: summary.dominantStyle,
+            districtIndex: typeof getDistrictIndexForPosition === 'function' ? getDistrictIndexForPosition(spot) : 0,
+            builtAt: worldTime,
+        });
+        this.showActionIcon('🛠️', 1.6);
+        return rec;
     }
 
     // 周囲に壁を作るスポットを探す（空気の場所のみ）
@@ -4754,10 +4875,14 @@ class Character {
             const _actionType = this.action?.type || '';
             const _isHeavyLabor = _actionType === 'BUILD_HOME' || _actionType === 'CHOP_WOOD' || _actionType === 'DESTROY_BLOCK';
             const _isForaging   = _actionType === 'COLLECT_FOOD' || _actionType === 'EAT';
-            const _costMul = _isHeavyLabor ? 2.2
-                           : _isForaging   ? 1.4
-                           : this.state === 'socializing' ? 0.3
-                           : 1.0;
+            let _costMul = _isHeavyLabor ? 2.2
+                         : _isForaging   ? 1.4
+                         : this.state === 'socializing' ? 0.3
+                         : 1.0;
+            if (_isHeavyLabor && this.gridPos) {
+                const _wsDrain = getWorkshopEfficiencyBonus(this.gridPos.x, this.gridPos.z);
+                if (_wsDrain.bonus > 0) _costMul *= Math.max(0.55, 1 - _wsDrain.bonus * 0.6);
+            }
             this.needs.energy -= deltaTime * activeEnergyDrainRate * _costMul;
         }
         // Combat adrenaline drain: extra 3/s when near an enemy regardless of state

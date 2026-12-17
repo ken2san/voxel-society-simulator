@@ -294,6 +294,9 @@ function createHeadlessIO() {
             node.position.set(x + 0.5, y + 0.5, z + 0.5);
             return node;
         },
+        createFunctionalStructureVisual() {
+            return null;
+        },
         createCharacterVisuals: createHeadlessCharacterVisuals,
         updateShadowGeometry(shadowMesh, radius) {
             if (shadowMesh) shadowMesh.radius = Number(radius) || 0;

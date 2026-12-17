@@ -5,6 +5,8 @@ import {
     buildHouseWallGroup,
     buildHouseRoofGroup,
     buildBedGroup,
+    buildFarmlandGroup,
+    buildWorkshopGroup,
 } from './house-voxel-renderer.js';
 import {
     buildWoodGroup,
@@ -55,6 +57,12 @@ export function createThreeSimulationIO() {
         }
         block.visible = isVisible;
         return block;
+    }
+
+    function createFunctionalStructureVisual({ x = 0, y = 0, z = 0, type = 'farmland', isVisible = true }) {
+        if (type === 'farmland') return buildFarmlandGroup(x, y, z, isVisible);
+        if (type === 'workshop') return buildWorkshopGroup(x, y, z, isVisible);
+        return null;
     }
 
     function createCharacterVisuals(character, scene) {
@@ -220,6 +228,7 @@ export function createThreeSimulationIO() {
         createMaterial,
         createEdgeMaterial,
         createBlockVisual,
+        createFunctionalStructureVisual,
         createCharacterVisuals,
         updateShadowGeometry(shadowMesh, radius) {
             if (!shadowMesh) return;

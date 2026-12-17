@@ -1002,6 +1002,12 @@ export function activateDistrict(index, mode = districtMode) {
             }
         }
     }
+    for (const [key, rec] of worldFunctionalStructures.entries()) {
+        if (!rec || visualFunctionalStructures.has(key)) continue;
+        if (rec.x >= bounds.minX && rec.x <= bounds.maxX && rec.z >= bounds.minZ && rec.z <= bounds.maxZ) {
+            buildAndRegisterFunctionalStructureVisual(key, rec);
+        }
+    }
 }
 
 // Disposes Three.js visuals for a district's blocks — worldData (the
@@ -1022,6 +1028,13 @@ export function deactivateDistrict(index, mode = districtMode) {
             }
         }
     }
+    for (const [key, mesh] of visualFunctionalStructures.entries()) {
+        const rec = worldFunctionalStructures.get(key);
+        if (!rec || (rec.x >= bounds.minX && rec.x <= bounds.maxX && rec.z >= bounds.minZ && rec.z <= bounds.maxZ)) {
+            io.removeVisual(scene, mesh);
+            visualFunctionalStructures.delete(key);
+        }
+    }
 }
 
 export function setDistrictMode(mode = 1) {
@@ -1038,6 +1051,7 @@ export function setDistrictMode(mode = 1) {
         worldData.clear();
         resetWorldSpatialIndex();
         clearHouseRecords();
+        clearFunctionalStructures();
         const io = simIO();
         for (const block of visualBlocks.values()) {
             io.removeVisual(scene, block);
@@ -1134,6 +1148,8 @@ export function registerHouseRecord(x, y, z, record = {}) {
         style: record.style || 'social',
         cultureSnapshot: record.cultureSnapshot ? { ...record.cultureSnapshot } : null,
         builderId: record.builderId ?? null,
+        builderEnergy: Number.isFinite(record.builderEnergy) ? record.builderEnergy : null,
+        builderAdaptRest: Number.isFinite(record.builderAdaptRest) ? record.builderAdaptRest : null,
         districtIndex: record.districtIndex ?? getDistrictIndexForPosition({ x, y, z }, districtMode),
         builtAt: Number.isFinite(record.builtAt) ? record.builtAt : worldTime,
     };
@@ -1177,6 +1193,231 @@ export function getLocalBuildingCultureSummary(x, z, radius = 8) {
         if (count > bestCount) { bestCount = count; dominantStyle = style; }
     }
     return { total, byStyle, dominantStyle };
+}
+
+// ── Step 2: Emergent Functional Village Structures (Farmland & Workshops) ────
+// Non-worldData ground-anchored structures keyed by walkable surface "x,y,z"
+// (y = groundY + 1) so BLOCK_TYPES semantics, findGroundY, and pathing stay
+// 100% untouched while visuals stream per active district.
+export const worldFunctionalStructures = new Map();
+export const visualFunctionalStructures = new Map();
+// Cumulative counters survive individual structure pruning so telemetry never
+// undercounts yields/uses from plots later redeveloped or dug out.
+export const functionalStructureTotals = { farmlandYields: 0, workshopUses: 0 };
+
+export function recordWorkshopUse(workshop = null) {
+    if (workshop) workshop.usesCount = (workshop.usesCount || 0) + 1;
+    functionalStructureTotals.workshopUses += 1;
+}
+
+function buildAndRegisterFunctionalStructureVisual(key, rec) {
+    if (!rec || !scene) return null;
+    const io = simIO();
+    if (typeof io.createFunctionalStructureVisual !== 'function') return null;
+    const obj = io.createFunctionalStructureVisual({
+        x: rec.x,
+        y: rec.y,
+        z: rec.z,
+        type: rec.type,
+        isVisible: true,
+    });
+    if (obj) {
+        if (!obj.userData) obj.userData = {};
+        obj.userData.worldKey = key;
+        obj.userData.structureType = rec.type;
+        applyMeshShadows(obj, { cast: true, receive: true });
+        visualFunctionalStructures.set(key, obj);
+        scene.add(obj);
+    }
+    return obj;
+}
+
+export function registerFunctionalStructure(x, y, z, record = {}) {
+    const key = `${x},${y},${z}`;
+    if (worldFunctionalStructures.has(key)) return worldFunctionalStructures.get(key);
+    const entry = {
+        x,
+        y,
+        z,
+        type: record.type === 'workshop' ? 'workshop' : 'farmland',
+        districtIndex: record.districtIndex ?? getDistrictIndexForPosition({ x, y, z }, districtMode),
+        founderId: record.founderId ?? null,
+        localStyle: record.localStyle ?? null,
+        builtAt: Number.isFinite(record.builtAt) ? record.builtAt : worldTime,
+        yieldCount: 0,
+        usesCount: 0,
+        growthAccum: 0,
+    };
+    worldFunctionalStructures.set(key, entry);
+    if (typeof window !== 'undefined') window.worldFunctionalStructures = worldFunctionalStructures;
+    if (isGridPositionInActiveDistrict({ x, y, z })) {
+        buildAndRegisterFunctionalStructureVisual(key, entry);
+    }
+    return entry;
+}
+
+export function removeFunctionalStructure(key) {
+    if (!worldFunctionalStructures.has(key)) return false;
+    worldFunctionalStructures.delete(key);
+    const mesh = visualFunctionalStructures.get(key);
+    if (mesh) {
+        simIO().removeVisual(scene, mesh);
+        visualFunctionalStructures.delete(key);
+    }
+    return true;
+}
+
+export function clearFunctionalStructures() {
+    const io = simIO();
+    for (const mesh of visualFunctionalStructures.values()) {
+        io.removeVisual(scene, mesh);
+    }
+    visualFunctionalStructures.clear();
+    worldFunctionalStructures.clear();
+    functionalStructureTotals.farmlandYields = 0;
+    functionalStructureTotals.workshopUses = 0;
+    if (typeof window !== 'undefined') window.worldFunctionalStructures = worldFunctionalStructures;
+}
+
+// Finds a flat, uncovered GRASS/DIRT surface tile within radius 1..3 of originPos
+// for an emergent farmland plot or craft workshop, respecting spacing invariants
+// (structural constants: MIN_SPACING=4 prevents clutter; sameTypeRadius prevents
+// overlapping functional zones in the same settlement pocket).
+export function findFunctionalStructureSpot(originPos, type, { minSpacing = 4, sameTypeRadius = 8 } = {}) {
+    if (!originPos) return null;
+    for (const existing of worldFunctionalStructures.values()) {
+        if (!existing) continue;
+        const d = Math.abs(existing.x - originPos.x) + Math.abs(existing.z - originPos.z);
+        if (existing.type === type && d <= sameTypeRadius) return null;
+    }
+    const candidates = [];
+    for (let dx = -3; dx <= 3; dx++) {
+        for (let dz = -3; dz <= 3; dz++) {
+            const dist = Math.abs(dx) + Math.abs(dz);
+            if (dist < 1 || dist > 3) continue;
+            const x = originPos.x + dx;
+            const z = originPos.z + dz;
+            if (x < 1 || x >= gridSize - 1 || z < 1 || z >= gridSize - 1) continue;
+            const gy = findGroundY(x, z);
+            if (gy < 0 || gy + 1 >= maxHeight) continue;
+            const groundId = normalizeBlockTypeId(worldData.get(`${x},${gy},${z}`));
+            if (groundId !== BLOCK_TYPES.GRASS.id && groundId !== BLOCK_TYPES.DIRT.id) continue;
+            const sy = gy + 1;
+            const surfaceKey = `${x},${sy},${z}`;
+            if (worldData.has(surfaceKey) || worldData.has(`${x},${sy + 1},${z}`)) continue;
+            if (worldHouseRecords.has(surfaceKey) || worldFunctionalStructures.has(surfaceKey)) continue;
+
+            // Require at least 2 walkable flat cardinal neighbors so characters can access it cleanly
+            let openCardinals = 0;
+            for (const [cdx, cdz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                const ngy = findGroundY(x + cdx, z + cdz);
+                if (ngy >= 0 && Math.abs(ngy - gy) <= 1 && !worldData.has(`${x + cdx},${sy},${z + cdz}`)) {
+                    openCardinals++;
+                }
+            }
+            if (openCardinals < 2) continue;
+
+            let tooClose = false;
+            for (const existing of worldFunctionalStructures.values()) {
+                if (!existing) continue;
+                const ed = Math.abs(existing.x - x) + Math.abs(existing.z - z);
+                if (ed < minSpacing || (existing.type === type && ed <= sameTypeRadius)) {
+                    tooClose = true;
+                    break;
+                }
+            }
+            if (tooClose) continue;
+            candidates.push({ x, y: sy, z, dist });
+        }
+    }
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => a.dist - b.dist);
+    return candidates[0];
+}
+
+// Bounded workshop efficiency lookup for nearby building/gathering/crafting.
+// Structural constant: WORKSHOP_EFFECT_RADIUS = 7 tiles (settlement work zone).
+// O(worldFunctionalStructures.size) scan — tiny at typical counts (<=10/world);
+// add a spatial bucket index if future phases scale structure counts much higher.
+// Note: workshops are non-worldData props so characters may clip through the bench.
+export function getWorkshopEfficiencyBonus(x, z, radius = 7) {
+    const rawBonus = (typeof window !== 'undefined' && window.workshopEfficiencyBonus !== undefined)
+        ? Number(window.workshopEfficiencyBonus) : 0.25;
+    const bonus = Number.isFinite(rawBonus) ? Math.max(0, Math.min(0.6, rawBonus)) : 0.25;
+    if (bonus <= 0 || worldFunctionalStructures.size === 0) return { bonus: 0, workshop: null };
+    let closest = null;
+    let bestDist = Infinity;
+    for (const rec of worldFunctionalStructures.values()) {
+        if (!rec || rec.type !== 'workshop') continue;
+        const d = Math.abs(rec.x - x) + Math.abs(rec.z - z);
+        if (d <= radius && d < bestDist) {
+            bestDist = d;
+            closest = rec;
+        }
+    }
+    return closest ? { bonus, workshop: closest } : { bonus: 0, workshop: null };
+}
+
+// Shared browser + headless tick for functional structures (farmland crop yield).
+// Respects currentSeasonInfo.multiplier (winter slowdown) and fruitCarryingCapacity
+// so winter survival stays meaningful and population does not explode.
+export function tickFunctionalStructures(deltaTime) {
+    if (!(deltaTime > 0) || worldFunctionalStructures.size === 0) return;
+    const intervalRaw = (typeof globalThis.window !== 'undefined' && globalThis.window.farmlandGrowthIntervalSeconds !== undefined)
+        ? Number(globalThis.window.farmlandGrowthIntervalSeconds) : 45;
+    const growthInterval = Number.isFinite(intervalRaw) ? Math.max(10, intervalRaw) : 45;
+    const carryingCapacity = (typeof globalThis.window !== 'undefined' && globalThis.window.fruitCarryingCapacity > 0)
+        ? Number(globalThis.window.fruitCarryingCapacity) : 400;
+    const seasonalMultiplier = (typeof globalThis.window !== 'undefined' && globalThis.window.currentSeasonInfo)
+        ? Math.max(0, Number(globalThis.window.currentSeasonInfo.multiplier)) : 1;
+
+    let fruitCount = null;
+    let spawnedAny = false;
+    for (const rec of worldFunctionalStructures.values()) {
+        if (!rec || rec.type !== 'farmland') continue;
+        rec.growthAccum = (rec.growthAccum || 0) + deltaTime;
+        if (rec.growthAccum < growthInterval) continue;
+        rec.growthAccum = 0;
+
+        // Hardcode Policy: BASE_HARVEST_CHANCE = 0.55 scaled by seasonalMultiplier
+        // (drops to ~0.22 in winter at amplitude 0.6) and capped at 0.85.
+        const yieldChance = Math.min(0.85, 0.55 * seasonalMultiplier);
+        if (Math.random() >= yieldChance) continue;
+
+        if (fruitCount === null) {
+            fruitCount = 0;
+            forEachWorldKeyOfTypes([BLOCK_TYPES.FRUIT.id], () => { fruitCount++; });
+        }
+        if (fruitCount >= carryingCapacity) continue;
+
+        // Try the plot surface first, then an immediately adjacent open grass/dirt tile
+        const spots = [
+            { x: rec.x, y: rec.y, z: rec.z },
+            { x: rec.x + 1, z: rec.z },
+            { x: rec.x - 1, z: rec.z },
+            { x: rec.x, z: rec.z + 1 },
+            { x: rec.x, z: rec.z - 1 },
+        ];
+        for (const s of spots) {
+            if (s.x < 1 || s.x >= gridSize - 1 || s.z < 1 || s.z >= gridSize - 1) continue;
+            const gy = s.y !== undefined ? (s.y - 1) : findGroundY(s.x, s.z);
+            if (gy < 0 || gy + 1 >= maxHeight) continue;
+            const gId = normalizeBlockTypeId(worldData.get(`${s.x},${gy},${s.z}`));
+            if (gId !== BLOCK_TYPES.GRASS.id && gId !== BLOCK_TYPES.DIRT.id) continue;
+            const fy = gy + 1;
+            if (worldData.has(`${s.x},${fy},${s.z}`)) continue;
+            const hasPassableNeighbor = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) =>
+                !worldData.has(`${s.x + dx},${fy},${s.z + dz}`));
+            if (!hasPassableNeighbor) continue;
+            addBlock(s.x, fy, s.z, BLOCK_TYPES.FRUIT, false);
+            rec.yieldCount = (rec.yieldCount || 0) + 1;
+            functionalStructureTotals.farmlandYields += 1;
+            fruitCount++;
+            spawnedAny = true;
+            break;
+        }
+    }
+    if (spawnedAny) drawMinimap();
 }
 // Incremented whenever blocks are added/removed so characters can detect world changes
 export let worldChangeCounter = 0;
@@ -1432,6 +1673,16 @@ export function rebuildAllBlockVisuals() {
             scene?.add?.(newBlock);
         } else {
             visualBlocks.delete(key);
+        }
+    }
+
+    // Rebuild active-district functional structure visuals cleanly too
+    for (const [key, oldMesh] of visualFunctionalStructures.entries()) {
+        io.removeVisual(scene, oldMesh);
+        visualFunctionalStructures.delete(key);
+        const rec = worldFunctionalStructures.get(key);
+        if (rec && isGridPositionInActiveDistrict(rec)) {
+            buildAndRegisterFunctionalStructureVisual(key, rec);
         }
     }
 }
@@ -1778,6 +2029,11 @@ function buildAndRegisterBlockVisual(key, x, y, z, type) {
 export function addBlock(x, y, z, type, updateMinimap = true) {
     const key = `${x},${y},${z}`;
     if (worldData.has(key) || y >= maxHeight) return;
+    // R1: placing any non-FRUIT/non-AIR block on a functional-structure tile
+    // cleanly removes the older structure so meshes never overlap (redevelopment).
+    if (type && type.id !== BLOCK_TYPES.FRUIT.id && type.id !== BLOCK_TYPES.AIR.id && worldFunctionalStructures.has(key)) {
+        removeFunctionalStructure(key);
+    }
     removeBlock(x,y,z, false);
     worldData.set(key, type.id);
     indexWorldBlockKey(key, type.id);
@@ -1804,6 +2060,14 @@ export function removeBlock(x, y, z, updateMinimap = true) {
             || prevId === BLOCK_TYPES.BED.id
         ) {
             worldHouseRecords.delete(key);
+        }
+        // Prune any functional structure whose ground footing was just dug away
+        // (harvesting a FRUIT sitting on top of a farmland plot preserves the plot).
+        if (prevId !== BLOCK_TYPES.FRUIT.id && prevId !== BLOCK_TYPES.AIR.id) {
+            const aboveKey = `${x},${y + 1},${z}`;
+            if (worldFunctionalStructures.has(aboveKey)) {
+                removeFunctionalStructure(aboveKey);
+            }
         }
         const block = visualBlocks.get(key);
         if (block) {
@@ -2534,6 +2798,8 @@ export function animate() {
                 now: Date.now(),
                 worldData,
                 houseRecords: worldHouseRecords,
+                functionalStructures: worldFunctionalStructures,
+                functionalStructureTotals,
                 characters: Array.isArray(window.characters) ? window.characters : [],
                 districtMode,
                 activeDistrictIndex,
@@ -2552,6 +2818,7 @@ export function animate() {
     // Ages decomposition sites every frame (visual fade + fruit-boost countdown),
     // independent of the regen-interval gate below.
     updateDecompositionSites(deltaTime);
+    tickFunctionalStructures(deltaTime);
 
     // --- 果物再生：fruitRegenIntervalSeconds ごとに表面GRASSにFRUITをランダム再生 ---
     // 季節サイクル（sinカーブ）で実効レートを変動させる。

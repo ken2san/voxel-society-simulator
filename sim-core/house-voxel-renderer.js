@@ -610,3 +610,150 @@ export function buildBedGroup(type, x, y, z, isVisible) {
     group.visible = isVisible;
     return group;
 }
+
+// ── Tended Farmland / Garden Plot (Step 2 Functional Structure) ──────────────
+// Low warm handmade raised garden bed: timber border, tilled soil furrows,
+// fresh sprouts & crop buds. 7×7 grid → 0.935u < 1.0u; 1 merged mesh, flush at y.
+const FS = 0.135;
+const FI = FS * 0.93;
+const FARM_WOOD   = [0x7c5430, 0x6c4626, 0x8a603a];
+const FARM_FURROW = [0x4a301c, 0x3f2816, 0x543822];
+const FARM_RIDGE  = [0x68462a, 0x5c3c22, 0x745032];
+const FARM_LEAF   = [0x5ea238, 0x74b844, 0x4d8c2c];
+const FARM_CROP   = [0xe86438, 0xf2c844, 0xd84c34];
+
+export function buildFarmlandGroup(x, y, z, isVisible = true) {
+    const rng = makeRng(x + 41, y, z + 73);
+    const voxels = [];
+    const G = 7;
+    const half = (G - 1) / 2;
+    const yAt = (iy) => FI / 2 + iy * FS;
+
+    for (let ix = 0; ix < G; ix++) {
+        for (let iz = 0; iz < G; iz++) {
+            const vx = (ix - half) * FS;
+            const vz = (iz - half) * FS;
+            const isBorder = ix === 0 || ix === G - 1 || iz === 0 || iz === G - 1;
+            const isCorner = (ix === 0 || ix === G - 1) && (iz === 0 || iz === G - 1);
+
+            if (isBorder) {
+                voxels.push({ x: vx, y: yAt(0), z: vz, color: FARM_WOOD[Math.floor(rng() * FARM_WOOD.length)] });
+                if (isCorner) {
+                    voxels.push({ x: vx, y: yAt(1), z: vz, color: FARM_WOOD[1] });
+                }
+            } else {
+                const isRidge = (iz % 2 === 1);
+                const soilPal = isRidge ? FARM_RIDGE : FARM_FURROW;
+                voxels.push({ x: vx, y: yAt(0), z: vz, color: soilPal[Math.floor(rng() * soilPal.length)] });
+                if (isRidge) {
+                    // Raised soil row + neat green sprouts and occasional ripe buds
+                    voxels.push({ x: vx, y: yAt(0.55), z: vz, color: FARM_RIDGE[Math.floor(rng() * FARM_RIDGE.length)] });
+                    if ((ix + iz) % 2 === 0 || rng() < 0.45) {
+                        voxels.push({ x: vx, y: yAt(1.45), z: vz, color: FARM_LEAF[Math.floor(rng() * FARM_LEAF.length)] });
+                        if (rng() < 0.35) {
+                            voxels.push({ x: vx, y: yAt(2.35), z: vz, color: FARM_CROP[Math.floor(rng() * FARM_CROP.length)] });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    const geo  = buildVoxelGeometry(voxels, FI);
+    const mat  = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const mesh = new THREE.Mesh(geo, mat);
+    const group = new THREE.Group();
+    group.add(mesh);
+    group.position.set(x + 0.5, y, z + 0.5);
+    group.visible = isVisible;
+    return group;
+}
+
+// ── Craft Workshop / Timber Bench (Step 2 Functional Structure) ──────────────
+// Warm open-sided timber carpentry bench with stone workpad, stacked firewood,
+// stone anvil/mallet, brass tool accent, and pitched terracotta lean-to awning.
+// 7×7 grid → 0.935u < 1.0u; 1 merged mesh, flush at y.
+const BS = 0.135;
+const BI = BS * 0.93;
+const WS_PAD    = [0x8c887e, 0x7c786e, 0x98948a];
+const WS_POST   = [0x684426, 0x5c3c20];
+const WS_BENCH  = [0xc8965c, 0xb8844c, 0xd4a46a];
+const WS_AWNING = [0xbe5a32, 0xa04624];
+const WS_LOG    = 0x7a502c;
+const WS_LOGEND = 0xe2c89e;
+const WS_ANVIL  = 0x8e98a0;
+const WS_TOOL   = 0xe8b848;
+
+export function buildWorkshopGroup(x, y, z, isVisible = true) {
+    const rng = makeRng(x + 97, y, z + 131);
+    const voxels = [];
+    const G = 7;
+    const half = (G - 1) / 2;
+    const at = (ix, iy, iz, color) => voxels.push({
+        x: (ix - half) * BS,
+        y: BI / 2 + iy * BS,
+        z: (iz - half) * BS,
+        color,
+    });
+
+    // Layer 0: warm cobblestone workpad
+    for (let ix = 0; ix < G; ix++) {
+        for (let iz = 0; iz < G; iz++) {
+            at(ix, 0, iz, WS_PAD[Math.floor(rng() * WS_PAD.length)]);
+        }
+    }
+
+    // Carpentry workbench (ix=1..5, iz=1..3): walnut legs + honey-oak top
+    for (const lx of [1, 5]) {
+        for (const lz of [1, 3]) {
+            at(lx, 1, lz, WS_POST[1]);
+        }
+    }
+    for (let ix = 1; ix <= 5; ix++) {
+        for (let iz = 1; iz <= 3; iz++) {
+            at(ix, 2, iz, WS_BENCH[Math.floor(rng() * WS_BENCH.length)]);
+        }
+    }
+    // Workbench props: stone anvil/mallet + brass tool + timber plank
+    at(2, 3, 2, WS_ANVIL);
+    at(2, 3, 3, 0xa6b0b8);
+    at(4, 3, 2, WS_TOOL);
+    at(3, 3, 1, WS_LOGEND);
+
+    // Stacked firewood logs along back edge (iz=5, ix=1..4)
+    for (let iy = 1; iy <= 2; iy++) {
+        for (let ix = 1; ix <= 4; ix++) {
+            const isEnd = ix === 1 || ix === 4;
+            at(ix, iy, 5, isEnd ? WS_LOGEND : WS_LOG);
+        }
+    }
+
+    // Timber corner posts supporting pitched lean-to awning
+    for (let iy = 1; iy <= 4; iy++) {
+        at(0, iy, 0, WS_POST[0]);
+        at(6, iy, 0, WS_POST[0]);
+    }
+    for (let iy = 1; iy <= 5; iy++) {
+        at(0, iy, 5, WS_POST[0]);
+        at(6, iy, 5, WS_POST[0]);
+    }
+
+    // Warm pitched terracotta-shingle awning (slopes front-to-back: iy=5 at iz=0..2, iy=6 at iz=3..6)
+    for (let ix = 0; ix < G; ix++) {
+        for (let iz = 0; iz <= 2; iz++) {
+            at(ix, 5, iz, WS_AWNING[(ix + iz) % 2]);
+        }
+        for (let iz = 3; iz < G; iz++) {
+            at(ix, 6, iz, WS_AWNING[(ix + iz) % 2]);
+        }
+    }
+
+    const geo  = buildVoxelGeometry(voxels, BI);
+    const mat  = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const mesh = new THREE.Mesh(geo, mat);
+    const group = new THREE.Group();
+    group.add(mesh);
+    group.position.set(x + 0.5, y, z + 0.5);
+    group.visible = isVisible;
+    return group;
+}

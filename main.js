@@ -1,4 +1,4 @@
-import { generateTerrain, addBlock, removeBlock, findGroundY, isSafeSpot, worldData, BLOCK_TYPES, ITEM_TYPES, blockMaterials, visualBlocks, blockSize, gridSize, DISTRICT_CELL_SIZE, maxHeight, clock, characters, worldTime, DAY_DURATION, edgeMaterial, updateWorldLighting, onWindowResize, drawMinimap, animate, spawnCharacter, findValidSpawn, toScreenPosition, setWorldObjects, setDEBUG_MODE, setTreeSpawnRate, setFruitSpawnRate, setStoneSpawnRate, setCaveSpawnRate, setLeafSpawnRate, setCurioSpawnRate, setDistrictMode, setActiveDistrict, refreshRenderResources, resetWorldSpatialIndex, clearHouseRecords, resetFrameTimingAfterVisibilityChange, stabilizeCameraAfterVisibilityChange, focusCameraOnActiveDistrict } from './world.js';
+import { generateTerrain, addBlock, removeBlock, findGroundY, isSafeSpot, worldData, BLOCK_TYPES, ITEM_TYPES, blockMaterials, visualBlocks, blockSize, gridSize, DISTRICT_CELL_SIZE, maxHeight, clock, characters, worldTime, DAY_DURATION, edgeMaterial, updateWorldLighting, onWindowResize, drawMinimap, animate, spawnCharacter, findValidSpawn, toScreenPosition, setWorldObjects, setDEBUG_MODE, setTreeSpawnRate, setFruitSpawnRate, setStoneSpawnRate, setCaveSpawnRate, setLeafSpawnRate, setCurioSpawnRate, setDistrictMode, setActiveDistrict, refreshRenderResources, resetWorldSpatialIndex, clearHouseRecords, clearFunctionalStructures, resetFrameTimingAfterVisibilityChange, stabilizeCameraAfterVisibilityChange, focusCameraOnActiveDistrict } from './world.js';
 import { Character } from './character.js';
 import { PerlinNoise } from './utils.js';
 import * as THREE from 'three';
@@ -641,6 +641,7 @@ async function regenerateWorld() {
     worldData.clear();
     resetWorldSpatialIndex();
     clearHouseRecords();
+    clearFunctionalStructures();
 
     // Remove all visual blocks from scene
     for (const [key, block] of visualBlocks) {
@@ -1122,6 +1123,10 @@ window.__simTelemetry = {
                 habitImitationRate: window.habitImitationRate,
                 habitDecayRate: window.habitDecayRate,
                 habitInheritanceWeight: window.habitInheritanceWeight,
+                farmlandEmergenceChance: window.farmlandEmergenceChance,
+                farmlandGrowthIntervalSeconds: window.farmlandGrowthIntervalSeconds,
+                workshopEmergenceChance: window.workshopEmergenceChance,
+                workshopEfficiencyBonus: window.workshopEfficiencyBonus,
                 explorationBaseRate: window.explorationBaseRate,
                 explorationMinRate: window.explorationMinRate,
                 explorationMaxRate: window.explorationMaxRate,
