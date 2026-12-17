@@ -360,6 +360,8 @@ function renderCharacterDetail() {
         maxActionCooldown:                  8,
         movingReplanStallMs:                2500,
         pathOccupancyLookahead:             2,
+        hesitationScale:                    1.0,
+        replanBackoffMax:                   0.75,
         recentDigCooldownMs:                10000,
         digActionCooldown:                  2200,
         worldReservationTTL:                5000,
@@ -1753,6 +1755,50 @@ function renderCharacterDetail() {
     cooldownCeilRow.appendChild(cooldownCeilInput);
     cooldownCeilRow.dataset.label = 'Max Action Cooldown';
     tabPanels[3].appendChild(cooldownCeilRow);
+
+    // --- M2: Hesitation Scale Slider (Parameter Addition Rule step 3) ---
+    const hesitationRow = document.createElement('div');
+    hesitationRow.style.display = 'flex'; hesitationRow.style.alignItems = 'center'; hesitationRow.style.gap = '10px';
+    const hesitationLabel = document.createElement('span');
+    hesitationLabel.textContent = '🤔 Hesitation Scale:';
+    hesitationLabel.style.width = '140px';
+    hesitationRow.appendChild(hesitationLabel);
+    const hesitationInput = document.createElement('input');
+    hesitationInput.type = 'range'; hesitationInput.min = 0; hesitationInput.max = 2.5; hesitationInput.step = 0.05;
+    hesitationInput.value = sidebarParams.hesitationScale; hesitationInput.style.width = '120px'; hesitationInput.disabled = paramDisabled;
+    hesitationInput.id = 'hesitationScaleInput'; hesitationInput.name = 'hesitationScaleInput';
+    const hesitationNumber = document.createElement('input');
+    hesitationNumber.type = 'number'; hesitationNumber.min = 0; hesitationNumber.max = 2.5; hesitationNumber.step = 0.05;
+    hesitationNumber.value = sidebarParams.hesitationScale; hesitationNumber.style.width = '56px'; hesitationNumber.disabled = paramDisabled;
+    hesitationNumber.id = 'hesitationScaleVal'; hesitationNumber.name = 'hesitationScaleVal';
+    hesitationInput.addEventListener('input', e => { const v = parseFloat(e.target.value); if (!Number.isFinite(v)) return; sidebarParams.hesitationScale = v; hesitationNumber.value = e.target.value; window.hesitationScale = v; });
+    hesitationNumber.addEventListener('input', e => { const v = parseFloat(e.target.value); if (!Number.isFinite(v)) return; sidebarParams.hesitationScale = v; hesitationInput.value = e.target.value; window.hesitationScale = v; });
+    hesitationRow.appendChild(hesitationInput);
+    hesitationRow.appendChild(hesitationNumber);
+    hesitationRow.dataset.label = 'Hesitation Scale';
+    tabPanels[3].appendChild(hesitationRow);
+
+    // --- M2: Replan Backoff Max Slider (Parameter Addition Rule step 3) ---
+    const replanBackoffRow = document.createElement('div');
+    replanBackoffRow.style.display = 'flex'; replanBackoffRow.style.alignItems = 'center'; replanBackoffRow.style.gap = '10px';
+    const replanBackoffLabel = document.createElement('span');
+    replanBackoffLabel.textContent = '🔄 Replan Backoff Max (s):';
+    replanBackoffLabel.style.width = '140px';
+    replanBackoffRow.appendChild(replanBackoffLabel);
+    const replanBackoffInput = document.createElement('input');
+    replanBackoffInput.type = 'range'; replanBackoffInput.min = 0.2; replanBackoffInput.max = 1.2; replanBackoffInput.step = 0.05;
+    replanBackoffInput.value = sidebarParams.replanBackoffMax; replanBackoffInput.style.width = '120px'; replanBackoffInput.disabled = paramDisabled;
+    replanBackoffInput.id = 'replanBackoffMaxInput'; replanBackoffInput.name = 'replanBackoffMaxInput';
+    const replanBackoffNumber = document.createElement('input');
+    replanBackoffNumber.type = 'number'; replanBackoffNumber.min = 0.2; replanBackoffNumber.max = 1.2; replanBackoffNumber.step = 0.05;
+    replanBackoffNumber.value = sidebarParams.replanBackoffMax; replanBackoffNumber.style.width = '56px'; replanBackoffNumber.disabled = paramDisabled;
+    replanBackoffNumber.id = 'replanBackoffMaxVal'; replanBackoffNumber.name = 'replanBackoffMaxVal';
+    replanBackoffInput.addEventListener('input', e => { const v = parseFloat(e.target.value); if (!Number.isFinite(v)) return; sidebarParams.replanBackoffMax = v; replanBackoffNumber.value = e.target.value; window.replanBackoffMax = v; });
+    replanBackoffNumber.addEventListener('input', e => { const v = parseFloat(e.target.value); if (!Number.isFinite(v)) return; sidebarParams.replanBackoffMax = v; replanBackoffInput.value = e.target.value; window.replanBackoffMax = v; });
+    replanBackoffRow.appendChild(replanBackoffInput);
+    replanBackoffRow.appendChild(replanBackoffNumber);
+    replanBackoffRow.dataset.label = 'Replan Backoff Max';
+    tabPanels[3].appendChild(replanBackoffRow);
 
     const initialDistrictMode = [1, 4, 16].includes(Number(sidebarParams.districtMode)) ? Number(sidebarParams.districtMode) : 1;
     const getPopulationCapacityByDistrictMode = (mode) => {

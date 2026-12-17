@@ -247,7 +247,11 @@ class Character {
             this.lastTargetPos = null;
         }
         this.path = [];
-        if (resetBlockedRetry) this._blockedRetryCount = 0;
+        if (resetBlockedRetry) {
+            this._blockedRetryCount = 0;
+            this._blockedPauseAccumSec = 0;
+            this._replanAttemptedThisBlock = false;
+        }
     }
 
     runWorkAction(actionType = this.action?.type, deltaTime = 0.1) {
@@ -5907,6 +5911,75 @@ class Character {
         }
     }
 
+    // M2 (Uncertainty Hesitation & Bounded Re-Planning):
+    // Extends the existing capped retry + jittered micro-pause to capped exponential
+    // backoff modulated by situational uncertainty (curiosity + low safety), while
+    // damping hesitation and enforcing a strict cumulative pause budget (< 80% of
+    // movingReplanStallMs) so moving-stall detection never fires mid-backoff and
+    // starving golems never wait longer in food jams.
+    // Anti-thrash constants (Hardcode Policy):
+    //   MIN_PAUSE = 0.06s (prevents zero-duration tight retry spin)
+    //   EMERGENCY_PAUSE_CEIL = 0.35s (keeps starving/exhausted retries brisk)
+    //   CUMULATIVE_BUDGET_RATIO = 0.80 of movingReplanStallMs (~2.0s at 2500ms default)
+    //   REPLAN_ON_RETRY = 3 (single bounded detour attempt after 2 backoff pauses clear transient passes)
+    //   RETRY_CAP_FOOD = 10, RETRY_CAP_DEFAULT = 5, RETRY_CAP_STEP = 4
+    _computeUncertaintyBackoffPause(retryCount, baseSec = 0.12, ignoreDynamicOccupancy = false) {
+        const rawScale = (typeof window !== 'undefined' && window.hesitationScale !== undefined)
+            ? Number(window.hesitationScale) : 1.0;
+        const hesitationScale = Number.isFinite(rawScale) ? Math.max(0, rawScale) : 1.0;
+        const rawMax = (typeof window !== 'undefined' && window.replanBackoffMax !== undefined)
+            ? Number(window.replanBackoffMax) : 0.75;
+        const backoffMax = Number.isFinite(rawMax) ? Math.max(0.15, Math.min(1.2, rawMax)) : 0.75;
+
+        const curiosity = Math.max(0, Math.min(2, Number(this.personality?.curiosity ?? 0.6)));
+        const safetyNorm = Math.max(0, Math.min(1, Number(this.needs?.safety ?? 100) / 100));
+        const hungerEmergency = (typeof window !== 'undefined' && window.hungerEmergencyThreshold !== undefined)
+            ? Number(window.hungerEmergencyThreshold) : 10;
+        const energyEmergency = (typeof window !== 'undefined' && window.energyEmergencyThreshold !== undefined)
+            ? Number(window.energyEmergencyThreshold) : 32;
+        const inEmergency = (Number(this.needs?.hunger ?? 100) <= hungerEmergency)
+            || (Number(this.needs?.energy ?? 100) <= energyEmergency);
+
+        // Uncertainty factor: [0.80..1.48] normal (curiosity in [0..2], safety in [0..1]),
+        // damped x0.60 ([0.48..0.89]) during hunger/energy emergency.
+        const uncertaintyMul = (0.80 + (curiosity * 0.18) + ((1 - safetyNorm) * 0.32))
+            * (inEmergency ? 0.60 : 1.0);
+        // Capped exponential backoff: cap exponent at 2 and ceiling at 0.35s in food/emergency mode.
+        const maxExp = (inEmergency || ignoreDynamicOccupancy) ? 2 : 3;
+        const stepCeil = (inEmergency || ignoreDynamicOccupancy) ? Math.min(backoffMax, 0.35) : backoffMax;
+        const expFactor = Math.pow(2, Math.max(0, Math.min(maxExp, (retryCount || 1) - 1)));
+        const jitter = 0.85 + Math.random() * 0.30;
+        const raw = baseSec * expFactor * uncertaintyMul * hesitationScale * jitter;
+        return Math.max(0.06, Math.min(stepCeil, raw));
+    }
+
+    _getBlockedPauseBudgetSec() {
+        const stallMs = (typeof window !== 'undefined' && Number.isFinite(Number(window.movingReplanStallMs)))
+            ? Math.max(500, Number(window.movingReplanStallMs))
+            : 2500;
+        return (stallMs / 1000) * 0.80; // 2.0s at default 2500ms stall threshold
+    }
+
+    // M2 bounded detour re-plan: attempted at most once per congestion episode
+    // (retry === 3, after 2 backoff pauses let transient traffic pass) and only
+    // accepted when the detour takes a genuinely different first step from the blocked tile.
+    _tryBoundedBlockReplan(ignoreDynamicOccupancy, blockedPos = null) {
+        if (this._replanAttemptedThisBlock || !this.targetPos || !this.gridPos) return false;
+        this._replanAttemptedThisBlock = true;
+        const detour = this.bfsPath(this.gridPos, this.targetPos, 128, true, true, 3, ignoreDynamicOccupancy);
+        if (!detour || detour.length === 0) return false;
+        if (blockedPos && detour[0].x === blockedPos.x && detour[0].y === blockedPos.y && detour[0].z === blockedPos.z) {
+            return false;
+        }
+        if (this.validatePath(detour, { ignoreOccupied: ignoreDynamicOccupancy })) {
+            this.path = detour;
+            this._totalReplans = (this._totalReplans || 0) + 1;
+            this._beginMovementTripTelemetry();
+            return true;
+        }
+        return false;
+    }
+
     updateMovement(deltaTime) {
         // this.log('updateMovement', { targetPos: this.targetPos, gridPos: this.gridPos }); // コメントアウト
         if (!this.targetPos) { this.state = 'idle'; return; }
@@ -6244,17 +6317,27 @@ class Character {
                 this.path.unshift(sidestep);
                 this._blockedRetryCount = 0;
             } else {
-                // Temporary congestion: wait briefly before giving up to avoid stop-jitter.
+                // Temporary congestion: capped exponential backoff + single bounded re-plan (M2).
                 this._blockedRetryCount += 1;
                 this._totalBlockedRetries = (this._totalBlockedRetries || 0) + 1;
-                this._microPauseTimer = Math.max(this._microPauseTimer || 0, 0.12 + Math.random() * 0.18);
-                const blockedRetryLimit = ignoreDynamicOccupancy ? 12 : 6;
-                if (this._blockedRetryCount < blockedRetryLimit) {
+                const blockedRetryLimit = ignoreDynamicOccupancy ? 10 : 5;
+                if (this._blockedRetryCount === 3 && this._tryBoundedBlockReplan(ignoreDynamicOccupancy, next)) {
+                    const p = this._computeUncertaintyBackoffPause(1, 0.10, ignoreDynamicOccupancy);
+                    this._blockedPauseAccumSec = (this._blockedPauseAccumSec || 0) + p;
+                    this._microPauseTimer = Math.max(this._microPauseTimer || 0, p);
+                    return;
+                }
+                const pauseSec = this._computeUncertaintyBackoffPause(this._blockedRetryCount, 0.12, ignoreDynamicOccupancy);
+                this._blockedPauseAccumSec = (this._blockedPauseAccumSec || 0) + pauseSec;
+                this._microPauseTimer = Math.max(this._microPauseTimer || 0, pauseSec);
+                if (this._blockedRetryCount < blockedRetryLimit && this._blockedPauseAccumSec < this._getBlockedPauseBudgetSec()) {
                     return;
                 }
                 // Prolonged block: try an alternate food approach before giving up.
                 if (ignoreDynamicOccupancy && this.tryRetargetFoodApproach && this.tryRetargetFoodApproach()) {
                     this._totalReplans = (this._totalReplans || 0) + 1;
+                    this._blockedPauseAccumSec = 0;
+                    this._replanAttemptedThisBlock = false;
                     return;
                 }
                 this.releaseReservedSidestep && this.releaseReservedSidestep();
@@ -6353,13 +6436,23 @@ class Character {
             const moveCheck = this.canMoveToPosition(next.x, next.y, next.z);
             if (!moveCheck.canMove) {
                 this.log(`Movement blocked: ${moveCheck.reason} at target position:`, next);
-                // Transient block should not immediately collapse movement state.
+                // Transient block: capped exponential backoff + single bounded re-plan (M2).
                 this._blockedRetryCount += 1;
                 this._totalBlockedRetries = (this._totalBlockedRetries || 0) + 1;
-                this._microPauseTimer = Math.max(this._microPauseTimer || 0, 0.1 + Math.random() * 0.2);
-                if (this._blockedRetryCount >= 4) {
+                if (this._blockedRetryCount === 3 && this._tryBoundedBlockReplan(ignoreDynamicOccupancy, next)) {
+                    const p = this._computeUncertaintyBackoffPause(1, 0.10, ignoreDynamicOccupancy);
+                    this._blockedPauseAccumSec = (this._blockedPauseAccumSec || 0) + p;
+                    this._microPauseTimer = Math.max(this._microPauseTimer || 0, p);
+                    return;
+                }
+                const pauseSec = this._computeUncertaintyBackoffPause(this._blockedRetryCount, 0.10, ignoreDynamicOccupancy);
+                this._blockedPauseAccumSec = (this._blockedPauseAccumSec || 0) + pauseSec;
+                this._microPauseTimer = Math.max(this._microPauseTimer || 0, pauseSec);
+                if (this._blockedRetryCount >= 4 || this._blockedPauseAccumSec >= this._getBlockedPauseBudgetSec()) {
                     if (ignoreDynamicOccupancy && this.tryRetargetFoodApproach && this.tryRetargetFoodApproach()) {
                         this._totalReplans = (this._totalReplans || 0) + 1;
+                        this._blockedPauseAccumSec = 0;
+                        this._replanAttemptedThisBlock = false;
                         return;
                     }
                     this.clearNavigationState({ clearTarget: false, resetBlockedRetry: true });
@@ -6373,6 +6466,8 @@ class Character {
             this.gridPos = {x: next.x, y: next.y, z: next.z};
             this._lastMoveProgressTime = Date.now();
             this._blockedRetryCount = 0;
+            this._blockedPauseAccumSec = 0;
+            this._replanAttemptedThisBlock = false;
             // --- ここで移動距離を加算 ---
             const dist = Math.abs(prevGridPos.x - next.x) + Math.abs(prevGridPos.y - next.y) + Math.abs(prevGridPos.z - next.z);
             if (dist > 0) {
@@ -6446,8 +6541,16 @@ class Character {
                 }
                 this._blockedRetryCount += 1;
                 this._totalBlockedRetries = (this._totalBlockedRetries || 0) + 1;
-                this._microPauseTimer = Math.max(this._microPauseTimer || 0, 0.08 + Math.random() * 0.16);
-                if (this._blockedRetryCount >= 4) {
+                if (this._blockedRetryCount === 3 && this._tryBoundedBlockReplan(ignoreDynamicOccupancy, next)) {
+                    const p = this._computeUncertaintyBackoffPause(1, 0.08, ignoreDynamicOccupancy);
+                    this._blockedPauseAccumSec = (this._blockedPauseAccumSec || 0) + p;
+                    this._microPauseTimer = Math.max(this._microPauseTimer || 0, p);
+                    return;
+                }
+                const pauseSec = this._computeUncertaintyBackoffPause(this._blockedRetryCount, 0.08, ignoreDynamicOccupancy);
+                this._blockedPauseAccumSec = (this._blockedPauseAccumSec || 0) + pauseSec;
+                this._microPauseTimer = Math.max(this._microPauseTimer || 0, pauseSec);
+                if (this._blockedRetryCount >= 4 || this._blockedPauseAccumSec >= this._getBlockedPauseBudgetSec()) {
                     this.log(`Movement segment blocked: ${traverse.reason}`, traverse.at || {});
                     this.clearNavigationState({ clearTarget: false, resetBlockedRetry: true });
                     this.state = 'idle';

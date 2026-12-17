@@ -211,7 +211,9 @@ function createTelemetryRuntime(windowRef) {
                     activeEnergyDrainRate: windowRef.activeEnergyDrainRate,
                     homeBuildingPriority: windowRef.homeBuildingPriority,
                     homeReturnHungerLevel: windowRef.homeReturnHungerLevel,
-                    perceptionRange: windowRef.perceptionRange
+                    perceptionRange: windowRef.perceptionRange,
+                    hesitationScale: windowRef.hesitationScale,
+                    replanBackoffMax: windowRef.replanBackoffMax
                 },
                 population: {
                     ...stats,

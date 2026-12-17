@@ -114,6 +114,8 @@
       "maxActionCooldown": 6,
       "movingReplanStallMs": 2500,
       "pathOccupancyLookahead": 2,
+      "hesitationScale": 1.0,
+      "replanBackoffMax": 0.75,
       "recentDigCooldownMs": 10000,
       "digActionCooldown": 2200,
       "worldReservationTTL": 3000,

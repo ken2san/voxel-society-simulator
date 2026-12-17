@@ -1115,6 +1115,8 @@ window.__simTelemetry = {
                 groupAffinityThreshold: window.groupAffinityThreshold,
                 homeBuildingPriority: window.homeBuildingPriority,
                 homeReturnHungerLevel: window.homeReturnHungerLevel,
+                hesitationScale: window.hesitationScale,
+                replanBackoffMax: window.replanBackoffMax,
                 explorationBaseRate: window.explorationBaseRate,
                 explorationMinRate: window.explorationMinRate,
                 explorationMaxRate: window.explorationMaxRate,
