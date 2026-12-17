@@ -362,6 +362,7 @@ function renderCharacterDetail() {
         pathOccupancyLookahead:             2,
         hesitationScale:                    1.0,
         replanBackoffMax:                   0.75,
+        wanderPauseChance:                  0.18,
         recentDigCooldownMs:                10000,
         digActionCooldown:                  2200,
         worldReservationTTL:                5000,
@@ -1799,6 +1800,28 @@ function renderCharacterDetail() {
     replanBackoffRow.appendChild(replanBackoffNumber);
     replanBackoffRow.dataset.label = 'Replan Backoff Max';
     tabPanels[3].appendChild(replanBackoffRow);
+
+    // --- M5: Wander Pause Chance Slider (Parameter Addition Rule step 3) ---
+    const wanderPauseRow = document.createElement('div');
+    wanderPauseRow.style.display = 'flex'; wanderPauseRow.style.alignItems = 'center'; wanderPauseRow.style.gap = '10px';
+    const wanderPauseLabel = document.createElement('span');
+    wanderPauseLabel.textContent = '🚶 Wander Pause Chance:';
+    wanderPauseLabel.style.width = '140px';
+    wanderPauseRow.appendChild(wanderPauseLabel);
+    const wanderPauseInput = document.createElement('input');
+    wanderPauseInput.type = 'range'; wanderPauseInput.min = 0; wanderPauseInput.max = 0.6; wanderPauseInput.step = 0.02;
+    wanderPauseInput.value = sidebarParams.wanderPauseChance; wanderPauseInput.style.width = '120px'; wanderPauseInput.disabled = paramDisabled;
+    wanderPauseInput.id = 'wanderPauseChanceInput'; wanderPauseInput.name = 'wanderPauseChanceInput';
+    const wanderPauseNumber = document.createElement('input');
+    wanderPauseNumber.type = 'number'; wanderPauseNumber.min = 0; wanderPauseNumber.max = 0.6; wanderPauseNumber.step = 0.02;
+    wanderPauseNumber.value = sidebarParams.wanderPauseChance; wanderPauseNumber.style.width = '56px'; wanderPauseNumber.disabled = paramDisabled;
+    wanderPauseNumber.id = 'wanderPauseChanceVal'; wanderPauseNumber.name = 'wanderPauseChanceVal';
+    wanderPauseInput.addEventListener('input', e => { const v = parseFloat(e.target.value); if (!Number.isFinite(v)) return; sidebarParams.wanderPauseChance = v; wanderPauseNumber.value = e.target.value; window.wanderPauseChance = v; });
+    wanderPauseNumber.addEventListener('input', e => { const v = parseFloat(e.target.value); if (!Number.isFinite(v)) return; sidebarParams.wanderPauseChance = v; wanderPauseInput.value = e.target.value; window.wanderPauseChance = v; });
+    wanderPauseRow.appendChild(wanderPauseInput);
+    wanderPauseRow.appendChild(wanderPauseNumber);
+    wanderPauseRow.dataset.label = 'Wander Pause Chance';
+    tabPanels[3].appendChild(wanderPauseRow);
 
     const initialDistrictMode = [1, 4, 16].includes(Number(sidebarParams.districtMode)) ? Number(sidebarParams.districtMode) : 1;
     const getPopulationCapacityByDistrictMode = (mode) => {

@@ -213,7 +213,8 @@ function createTelemetryRuntime(windowRef) {
                     homeReturnHungerLevel: windowRef.homeReturnHungerLevel,
                     perceptionRange: windowRef.perceptionRange,
                     hesitationScale: windowRef.hesitationScale,
-                    replanBackoffMax: windowRef.replanBackoffMax
+                    replanBackoffMax: windowRef.replanBackoffMax,
+                    wanderPauseChance: windowRef.wanderPauseChance
                 },
                 population: {
                     ...stats,

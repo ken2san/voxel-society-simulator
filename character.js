@@ -251,6 +251,7 @@ class Character {
             this._blockedRetryCount = 0;
             this._blockedPauseAccumSec = 0;
             this._replanAttemptedThisBlock = false;
+            this._wanderGlancePausedThisTrip = false;
         }
     }
 
@@ -5960,6 +5961,105 @@ class Character {
         return (stallMs / 1000) * 0.80; // 2.0s at default 2500ms stall threshold
     }
 
+    // M5 (Wandering vs. Purposeful Gait):
+    // Distinguishes casual idle strolling from purposeful actions (including
+    // emergency food-search WANDERs and active district migrations) in waypoint
+    // meandering, glance-pauses, arrival delay, and visual walk cadence — while
+    // strictly preserving the existing vertical climb/drop hop easing and pose overlays.
+    _isCasualWander(actionType = this.action?.type) {
+        if (actionType !== 'WANDER') return false;
+        if (this._lastDistrictChoice && (Date.now() - this._lastDistrictChoice.at) < 6000) return false;
+        const hungerEmergency = (typeof window !== 'undefined' && window.hungerEmergencyThreshold !== undefined)
+            ? Number(window.hungerEmergencyThreshold) : 10;
+        const energyEmergency = (typeof window !== 'undefined' && window.energyEmergencyThreshold !== undefined)
+            ? Number(window.energyEmergencyThreshold) : 32;
+        if ((this.needs?.hunger ?? 100) <= hungerEmergency || (this.needs?.energy ?? 100) <= energyEmergency) return false;
+        return true;
+    }
+
+    _isPurposefulAction(actionType = this.action?.type) {
+        return !!actionType && !this._isCasualWander(actionType);
+    }
+
+    _getWanderPauseChance() {
+        const raw = (typeof window !== 'undefined' && window.wanderPauseChance !== undefined)
+            ? Number(window.wanderPauseChance) : 0.18;
+        return Number.isFinite(raw) ? Math.max(0, Math.min(0.6, raw)) : 0.18;
+    }
+
+    // M5: O(1) curious glance target for idle WANDER pauses, reusing the shared
+    // per-tick spatialBuckets index (headless-safe, zero new spatial structures).
+    _pickWanderLookTarget() {
+        if (!this.gridPos) return null;
+        const runtime = Character.getLiveCharacterRuntime();
+        const sx = Math.floor(this.gridPos.x / 4);
+        const sz = Math.floor(this.gridPos.z / 4);
+        const sy = Math.floor(this.gridPos.y / 2);
+        let nearest = null;
+        let bestDist = 6;
+        for (let bx = sx - 1; bx <= sx + 1; bx++) {
+            for (let bz = sz - 1; bz <= sz + 1; bz++) {
+                const bucket = runtime.spatialBuckets?.get(`${bx},${sy},${bz}`);
+                if (!bucket) continue;
+                for (const c of bucket) {
+                    if (!c || c.id === this.id || !c.gridPos) continue;
+                    const dist = Math.abs(this.gridPos.x - c.gridPos.x) + Math.abs(this.gridPos.z - c.gridPos.z);
+                    if (dist > 0 && dist < bestDist) {
+                        bestDist = dist;
+                        nearest = c.gridPos;
+                    }
+                }
+            }
+        }
+        if (nearest) return { x: nearest.x, y: nearest.y, z: nearest.z };
+        const angle = Math.random() * Math.PI * 2;
+        return {
+            x: this.gridPos.x + Math.cos(angle) * 2.2,
+            y: this.gridPos.y,
+            z: this.gridPos.z + Math.sin(angle) * 2.2
+        };
+    }
+
+    // M5: Insert at most 1 gentle flat side-step tile into casual WANDER paths
+    // (0 extra bfsPath calls, validated via validatePath — inserted tile at
+    // floor((len-1)/2) falls inside default pathValidateLookahead=8 for 2–4 tile
+    // WANDER paths; skipped on vertical climb/drop segments so hop & gravity feel stay untouched).
+    // Hardcode Policy: meander probability is min(0.75, 0.42 + 0.22*curiosity)
+    // (~0.55 at default curiosity 0.6), capped to +1 tile so strolls never loop.
+    _applyWanderMeander(path) {
+        if (!Array.isArray(path) || path.length < 2 || !this.gridPos) return path;
+        if (!this._isCasualWander()) return path;
+
+        const curiosity = Math.max(0.2, Math.min(1.5, Number(this.personality?.curiosity ?? 0.6)));
+        if (Math.random() > Math.min(0.75, 0.42 + curiosity * 0.22)) return path;
+
+        const idx = Math.floor((path.length - 1) / 2);
+        const prev = idx === 0 ? this.gridPos : path[idx - 1];
+        const cur = path[idx];
+        // Never bend across a vertical step (preserves climb/drop hop feel intact).
+        if (!prev || !cur || prev.y !== cur.y) return path;
+        const dx = cur.x - prev.x;
+        const dz = cur.z - prev.z;
+        if (Math.abs(dx) > 1 || Math.abs(dz) > 1 || (dx === 0 && dz === 0)) return path;
+
+        const offsets = (dx !== 0 && dz !== 0)
+            ? [{ x: prev.x + dx, y: prev.y, z: prev.z }, { x: prev.x, y: prev.y, z: prev.z + dz }]
+            : [{ x: prev.x - dz, y: prev.y, z: prev.z + dx }, { x: prev.x + dz, y: prev.y, z: prev.z - dx }];
+        const ordered = Math.random() < 0.5 ? offsets : [offsets[1], offsets[0]];
+
+        for (const mid of ordered) {
+            // Avoid duplicating any existing tile on the path (prevents backtrack loops).
+            const alreadyOnPath = (mid.x === this.gridPos.x && mid.y === this.gridPos.y && mid.z === this.gridPos.z)
+                || path.some(p => p.x === mid.x && p.y === mid.y && p.z === mid.z);
+            if (alreadyOnPath) continue;
+            const candidatePath = [...path.slice(0, idx), mid, ...path.slice(idx)];
+            if (this.validatePath(candidatePath, { ignoreOccupied: false })) {
+                return candidatePath;
+            }
+        }
+        return path;
+    }
+
     // M2 bounded detour re-plan: attempted at most once per congestion episode
     // (retry === 3, after 2 backoff pauses let transient traffic pass) and only
     // accepted when the detour takes a genuinely different first step from the blocked tile.
@@ -6046,6 +6146,10 @@ class Character {
             // If we obtained a valid path, reset invalidation counter
             if (this.path && this.path.length > 0 && this.validatePath(this.path, { ignoreOccupied: ignoreDynamicOccupancy })) {
                 this._pathInvalidationCount = 0;
+                this._wanderGlancePausedThisTrip = false; // reset per path acquisition
+                if (this._isCasualWander()) {
+                    this.path = this._applyWanderMeander(this.path);
+                }
                 this._beginMovementTripTelemetry();
             }
 
@@ -6487,9 +6591,39 @@ class Character {
             }
             if (this.path.length === 0) {
                 this._finishMovementTripTelemetry();
-                // arrived: short thinking pause before action to feel alive
-                this._arrivalDelay = 0.12 + Math.random() * 0.22; // 120-340ms
+                // M5: Purposeful & emergency actions pause briskly (80-180ms); casual WANDER
+                // lingers longer (180-420ms) with occasional curious look-at glances (< 0.70s cap).
+                if (!this._isCasualWander()) {
+                    this._arrivalDelay = 0.08 + Math.random() * 0.10;
+                } else {
+                    let wanderDelay = 0.18 + Math.random() * 0.24;
+                    const pauseChance = this._getWanderPauseChance();
+                    const curiosity = Math.max(0.2, Math.min(1.5, Number(this.personality?.curiosity ?? 0.6)));
+                    if (pauseChance > 0 && Math.random() < pauseChance * (0.75 + 0.35 * curiosity)) {
+                        wanderDelay = Math.min(0.70, wanderDelay + 0.20 + Math.random() * 0.22);
+                        const glance = this._pickWanderLookTarget();
+                        if (glance) {
+                            this._lookTargetPos = glance;
+                            this._lookHoldTimer = 0.55 + Math.random() * 0.55;
+                        }
+                    }
+                    this._arrivalDelay = wanderDelay;
+                }
                 return;
+            }
+            // M5: Occasional single mid-stroll curious glance-pause during casual WANDER
+            // (never during purposeful/emergency moves; capped <= 0.48s, max once per path acquisition).
+            if (this._isCasualWander() && !this._wanderGlancePausedThisTrip && this.path.length >= 2) {
+                const pauseChance = this._getWanderPauseChance();
+                if (pauseChance > 0 && Math.random() < pauseChance * 0.50) {
+                    this._wanderGlancePausedThisTrip = true;
+                    this._microPauseTimer = Math.max(this._microPauseTimer || 0, 0.24 + Math.random() * 0.24);
+                    const glance = this._pickWanderLookTarget();
+                    if (glance) {
+                        this._lookTargetPos = glance;
+                        this._lookHoldTimer = 0.50 + Math.random() * 0.45;
+                    }
+                }
             }
         } else {
             direction.normalize();
@@ -7017,42 +7151,66 @@ class Character {
             // Head: expressive tilt
             this.head.rotation.z = Math.sin(this.bobTime * 0.5) * 0.12;
         } else if (this.state === 'moving') {
-            // Step-synced walk bob and arm swing
+            // Step-synced walk bob and arm swing (M5: distinct wandering stroll vs purposeful march;
+            // smoothly damps limbs during hesitation/glance pauses without disturbing climb/drop hops).
             const globalStepFreq = (typeof window !== 'undefined' && window.stepFreqMultiplier) ? (window.stepFreqMultiplier) : 1.0;
             const breathMul = (typeof window !== 'undefined' && window.breathAmpMultiplier) ? (window.breathAmpMultiplier) : 1.0;
             const lookMul = (typeof window !== 'undefined' && window.lookLerpMultiplier) ? (window.lookLerpMultiplier) : 1.0;
-            // advance step phase proportional to movement speed
-            const speed = Math.min(1.5, Math.max(0.0, this.movementSpeed || 1.0));
-            const stepAdvance = deltaTime * (this._stepFreqBase * globalStepFreq) * (speed / 1.5);
-            this._stepPhase += stepAdvance;
-            const step = Math.sin(this._stepPhase + this._stepOffset);
-            // vertical bob and lateral sway
-            const walkBob = Math.abs(step) * (this._stepAmp || 0.1);
-            const sway = Math.sin(this._stepPhase * 0.5) * (this._swayAmp || 0.06);
-            this.body.position.y = (this._bodyRow1RestY ?? 0.630) + walkBob;
-            if (this.pelvis)      this.pelvis.position.y      = (this._bodyRow2RestY ?? 0.445) + walkBob;
-            // Leg swing (Z-axis)
-            const legSwing = Math.sin(this._stepPhase) * 0.05;
-            if (this.leftThigh)  { this.leftThigh.position.y  = (this._bodyRow3RestY ?? 0.325) + walkBob; this.leftThigh.position.z   =  legSwing; }
-            if (this.rightThigh) { this.rightThigh.position.y = (this._bodyRow3RestY ?? 0.325) + walkBob; this.rightThigh.position.z  = -legSwing; }
-            if (this.leftShin)   { this.leftShin.position.y   = (this._bodyRow4RestY ?? 0.175) + walkBob; this.leftShin.position.z    =  legSwing * 0.7; }
-            if (this.rightShin)  { this.rightShin.position.y  = (this._bodyRow4RestY ?? 0.175) + walkBob; this.rightShin.position.z   = -legSwing * 0.7; }
-            if (this.leftFoot)   { this.leftFoot.position.y   = (this._bodyRow5RestY ?? 0.045) + walkBob; this.leftFoot.position.z    =  legSwing * 0.5; }
-            if (this.rightFoot)  { this.rightFoot.position.y  = (this._bodyRow5RestY ?? 0.045) + walkBob; this.rightFoot.position.z   = -legSwing * 0.5; }
-            if (this.leftArm)      this.leftArm.position.y      = (this._armRestY     ?? 0.660) + walkBob;
-            if (this.rightArm)     this.rightArm.position.y     = (this._armRestY     ?? 0.660) + walkBob;
-            if (this.leftForearm)  this.leftForearm.position.y  = (this._forearmRestY ?? 0.505) + walkBob;
-            if (this.rightForearm) this.rightForearm.position.y = (this._forearmRestY ?? 0.505) + walkBob;
-            this.head.position.y = (this._headRestY ?? 1.01) + Math.sin(this._stepPhase + 1) * 0.05;
-            this.mesh.rotation.z = sway;
-            // arms swing opposite phase + gentle spread
-            this.leftArm.rotation.x  =  Math.sin(this._stepPhase)           * 0.45;
-            this.rightArm.rotation.x = -Math.sin(this._stepPhase)           * 0.45;
-            this.leftArm.rotation.y  =  Math.sin(this._stepPhase * 0.5) * 0.15;
-            this.rightArm.rotation.y = -Math.sin(this._stepPhase * 0.5) * 0.15;
-            // Head: expressive tilt
-            this.head.rotation.z = Math.sin(this._stepPhase * 0.7) * 0.15;
-            // --- Climb / descend pose overlay ---
+            const isPausedInMove = (this._microPauseTimer > 0) || (this._arrivalDelay > 0);
+            const isPurposeful = this._isPurposefulAction();
+            // M5 gait cadence multipliers (Hardcode Policy: visual-only animation styling)
+            const gaitFreqMul  = isPurposeful ? 1.10 : 0.82;
+            const gaitSwingMul = isPurposeful ? 1.12 : 0.78;
+            const gaitSwayMul  = isPurposeful ? 0.85 : 1.18;
+
+            if (isPausedInMove) {
+                // Standing briefly during M2 hesitation or M5 curious glance: relax limbs while head tracks look target.
+                this.mesh.rotation.z *= 0.82;
+                this.leftArm.rotation.x  *= 0.82;
+                this.rightArm.rotation.x *= 0.82;
+                this.leftArm.rotation.y  *= 0.82;
+                this.rightArm.rotation.y *= 0.82;
+                this.body.rotation.x     *= 0.82;
+                if (this.leftThigh)  this.leftThigh.position.z  *= 0.80;
+                if (this.rightThigh) this.rightThigh.position.z *= 0.80;
+                if (this.leftShin)   this.leftShin.position.z   *= 0.80;
+                if (this.rightShin)  this.rightShin.position.z  *= 0.80;
+                if (this.leftFoot)   this.leftFoot.position.z   *= 0.80;
+                if (this.rightFoot)  this.rightFoot.position.z  *= 0.80;
+            } else {
+                // advance step phase proportional to movement speed & gait cadence
+                const speed = Math.min(1.5, Math.max(0.0, this.movementSpeed || 1.0));
+                const stepAdvance = deltaTime * (this._stepFreqBase * globalStepFreq * gaitFreqMul) * (speed / 1.5);
+                this._stepPhase += stepAdvance;
+                const step = Math.sin(this._stepPhase + this._stepOffset);
+                // vertical bob and lateral sway
+                const walkBob = Math.abs(step) * (this._stepAmp || 0.1) * (isPurposeful ? 1.05 : 0.88);
+                const sway = Math.sin(this._stepPhase * 0.5) * (this._swayAmp || 0.06) * gaitSwayMul;
+                this.body.position.y = (this._bodyRow1RestY ?? 0.630) + walkBob;
+                if (this.pelvis)      this.pelvis.position.y      = (this._bodyRow2RestY ?? 0.445) + walkBob;
+                // Leg swing (Z-axis)
+                const legSwing = Math.sin(this._stepPhase) * 0.05 * gaitSwingMul;
+                if (this.leftThigh)  { this.leftThigh.position.y  = (this._bodyRow3RestY ?? 0.325) + walkBob; this.leftThigh.position.z   =  legSwing; }
+                if (this.rightThigh) { this.rightThigh.position.y = (this._bodyRow3RestY ?? 0.325) + walkBob; this.rightThigh.position.z  = -legSwing; }
+                if (this.leftShin)   { this.leftShin.position.y   = (this._bodyRow4RestY ?? 0.175) + walkBob; this.leftShin.position.z    =  legSwing * 0.7; }
+                if (this.rightShin)  { this.rightShin.position.y  = (this._bodyRow4RestY ?? 0.175) + walkBob; this.rightShin.position.z   = -legSwing * 0.7; }
+                if (this.leftFoot)   { this.leftFoot.position.y   = (this._bodyRow5RestY ?? 0.045) + walkBob; this.leftFoot.position.z    =  legSwing * 0.5; }
+                if (this.rightFoot)  { this.rightFoot.position.y  = (this._bodyRow5RestY ?? 0.045) + walkBob; this.rightFoot.position.z   = -legSwing * 0.5; }
+                if (this.leftArm)      this.leftArm.position.y      = (this._armRestY     ?? 0.660) + walkBob;
+                if (this.rightArm)     this.rightArm.position.y     = (this._armRestY     ?? 0.660) + walkBob;
+                if (this.leftForearm)  this.leftForearm.position.y  = (this._forearmRestY ?? 0.505) + walkBob;
+                if (this.rightForearm) this.rightForearm.position.y = (this._forearmRestY ?? 0.505) + walkBob;
+                this.head.position.y = (this._headRestY ?? 1.01) + Math.sin(this._stepPhase + 1) * 0.05;
+                this.mesh.rotation.z = sway;
+                // arms swing opposite phase + gentle spread
+                this.leftArm.rotation.x  =  Math.sin(this._stepPhase) * 0.45 * gaitSwingMul;
+                this.rightArm.rotation.x = -Math.sin(this._stepPhase) * 0.45 * gaitSwingMul;
+                this.leftArm.rotation.y  =  Math.sin(this._stepPhase * 0.5) * 0.15;
+                this.rightArm.rotation.y = -Math.sin(this._stepPhase * 0.5) * 0.15;
+                // Head: expressive tilt
+                this.head.rotation.z = Math.sin(this._stepPhase * 0.7) * (isPurposeful ? 0.11 : 0.16);
+            }
+            // --- Climb / descend pose overlay (preserved intact for hop & gravity feel) ---
             const _nextNode = this.path && this.path.length > 0 ? this.path[0] : null;
             const _stepDy = _nextNode ? _nextNode.y - this.gridPos.y : 0;
             if (_stepDy > 0) {
@@ -7071,14 +7229,16 @@ class Character {
                 this.body.rotation.x     = -0.10;
                 this.head.rotation.x    +=  0.15;
             } else {
-                // Flat movement: smoothly damp any residual climb rotations
+                // Flat movement: smoothly damp any residual climb rotations;
+                // purposeful march keeps a subtle forward intent lean (+0.07 rad) while moving.
                 if (this.leftThigh)  this.leftThigh.rotation.x  *= 0.75;
                 if (this.leftShin)   this.leftShin.rotation.x   *= 0.75;
                 if (this.rightThigh) this.rightThigh.rotation.x *= 0.75;
                 if (this.rightShin)  this.rightShin.rotation.x  *= 0.75;
                 this.leftArm.rotation.z  *= 0.75;
                 this.rightArm.rotation.z *= 0.75;
-                this.body.rotation.x     *= 0.75;
+                const flatLean = (!isPausedInMove && isPurposeful) ? 0.07 : 0;
+                this.body.rotation.x += (flatLean - this.body.rotation.x) * 0.25;
             }
         } else {
             // Smoothly return to neutral pose

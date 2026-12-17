@@ -1117,6 +1117,7 @@ window.__simTelemetry = {
                 homeReturnHungerLevel: window.homeReturnHungerLevel,
                 hesitationScale: window.hesitationScale,
                 replanBackoffMax: window.replanBackoffMax,
+                wanderPauseChance: window.wanderPauseChance,
                 explorationBaseRate: window.explorationBaseRate,
                 explorationMinRate: window.explorationMinRate,
                 explorationMaxRate: window.explorationMaxRate,
