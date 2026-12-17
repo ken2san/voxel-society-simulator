@@ -145,7 +145,9 @@ function createSkyDome() {
             varying vec3 vLocalPos;
             void main() {
                 float h = normalize(vLocalPos).y;
-                float t = smoothstep(-0.12, 0.55, h);
+                // Isometric camera looks down (-0.65..+0.35), so span gradient across
+                // downward view rays for a rich blue backdrop instead of flat white horizon.
+                float t = smoothstep(-0.65, 0.35, h);
                 gl_FragColor = vec4(mix(uBottomColor, uTopColor, t), 1.0);
                 #include <tonemapping_fragment>
                 #include <colorspace_fragment>
@@ -1115,15 +1117,15 @@ export const visualBlocks = new Map();
 export let worldChangeCounter = 0;
 export const BLOCK_TYPES = {
     AIR:   { id: 0, name: 'Air' },
-    GRASS: { id: 1, name: 'Grass', color: 0x5c9456, diggable: true, isGrassBlock: true },
-    DIRT:  { id: 2, name: 'Dirt', color: 0x8c6a52, diggable: true, isDirtBlock: true },
-    STONE: { id: 3, name: 'Stone', color: 0x7e8c96, diggable: true, isStoneBlock: true },
-    FRUIT: { id: 4, name: 'Fruit', color: 0xd95838, isEdible: true, foodValue: 50, drops: 'FRUIT_ITEM', isFruitBlock: true },
-    WOOD:  { id: 5, name: 'Wood', color: 0x78553a, diggable: true, drops: 'WOOD_LOG', isWoodBlock: true },
-    LEAF:  { id: 6, name: 'Leaf', color: 0x3d7240, diggable: true, isLeafBlock: true },
+    GRASS: { id: 1, name: 'Grass', color: 0x4caf50, diggable: true, isGrassBlock: true },
+    DIRT:  { id: 2, name: 'Dirt', color: 0x966c4a, diggable: true, isDirtBlock: true },
+    STONE: { id: 3, name: 'Stone', color: 0x848d94, diggable: true, isStoneBlock: true },
+    FRUIT: { id: 4, name: 'Fruit', color: 0xff4500, isEdible: true, foodValue: 50, drops: 'FRUIT_ITEM', isFruitBlock: true },
+    WOOD:  { id: 5, name: 'Wood', color: 0x8b5a2b, diggable: true, drops: 'WOOD_LOG', isWoodBlock: true },
+    LEAF:  { id: 6, name: 'Leaf', color: 0x228b22, diggable: true, isLeafBlock: true },
     BED:   { id: 7, name: 'Charge Stone', color: 0x7b4fcf, isBed: true, isBedBlock: true, isChargeStone: true },
-    HOUSE_WALL: { id: 8, name: 'House Wall', color: 0xd8cab0, isHouseWall: true },
-    HOUSE_ROOF: { id: 9, name: 'House Roof', color: 0x6c4c38, isHouseRoof: true },
+    HOUSE_WALL: { id: 8, name: 'House Wall', color: 0xd8c39a, isHouseWall: true },
+    HOUSE_ROOF: { id: 9, name: 'House Roof', color: 0x6b4a2f, isHouseRoof: true },
     STONE_WALL: { id: 10, name: 'Stone Wall', color: 0x7b8a94, isHouseWall: true, isStoneWall: true },
     DARK_ROOF:  { id: 11, name: 'Dark Roof',  color: 0x46515e, isHouseRoof: true, isDarkRoof: true },
     CURIO: { id: 12, name: 'Curio', color: 0x2b1b3d, diggable: true, drops: 'CURIO_ITEM', isCurioBlock: true }
@@ -1876,9 +1878,9 @@ export function findValidSpawn() {
 export function toScreenPosition(obj, camera) {
     return simIO().toScreenPosition(obj, camera, renderer?.domElement);
 }
-const SEASON_SKY = [0xb4d4f0, 0x6bc5ff, 0xe09040, 0xb0c8de];  // Spring→Summer→Autumn→Winter
-const SEASON_AMB = [0xfff4fa, 0xfff8e8, 0xffe8c0, 0xeaf0ff];  // ambient/key tint per season
-const SEASON_RIM = [0xd4ecff, 0xc6e8ff, 0xffdfb8, 0xdceeff];  // back/rim tint per season
+const SEASON_SKY = [0x82b4e2, 0x5bb8f6, 0xd88842, 0x8fb0d2];  // Spring→Summer→Autumn→Winter
+const SEASON_AMB = [0xfff2e0, 0xfff5dc, 0xffe2b4, 0xebf2ff];  // warm daylight ambient/key tint
+const SEASON_RIM = [0xffe8cc, 0xffe4c4, 0xffd2a0, 0xd2e4ff];  // warm sunlit rim per season
 
 export function updateWorldLighting() {
     const timeOfDay = (worldTime % getDayDuration()) / getDayDuration();
@@ -1892,7 +1894,7 @@ export function updateWorldLighting() {
     const rainKeyDim  = isHeavyRain ? 0.68 : (_isRaining ? 0.86 : 1.0);
 
     if (directionalLight) {
-        directionalLight.intensity = dayFactor * 0.92 * rainKeyDim;
+        directionalLight.intensity = dayFactor * 0.86 * rainKeyDim;
         if (directionalLight.castShadow && directionalLight.shadow) {
             directionalLight.shadow.intensity = 0.72 * rainKeyDim;
             // Skip shadow-map depth pass at night without toggling castShadow (avoids shader recompile).
@@ -1901,8 +1903,8 @@ export function updateWorldLighting() {
             }
         }
     }
-    if (ambientLight) ambientLight.intensity = (0.28 + dayFactor * 0.30) * (isHeavyRain ? 0.85 : 1.0);
-    if (rimLight) rimLight.intensity = (0.38 + dayFactor * 0.24) * (isHeavyRain ? 0.85 : 1.0);
+    if (ambientLight) ambientLight.intensity = (0.27 + dayFactor * 0.18) * (isHeavyRain ? 0.85 : 1.0);
+    if (rimLight) rimLight.intensity = (0.22 + dayFactor * 0.10) * (isHeavyRain ? 0.85 : 1.0);
 
     const io = simIO();
 
@@ -1912,14 +1914,14 @@ export function updateWorldLighting() {
         updateWorldLighting._seasonSky = io.createColor(0);
         updateWorldLighting._seasonAmb = io.createColor(0);
         updateWorldLighting._seasonRim = io.createColor(0);
-        updateWorldLighting._nightRim = io.createColor(0x88b4f4);
-        updateWorldLighting._nightGround = io.createColor(0x647494);
-        updateWorldLighting._dayGround = io.createColor(0x9aa896);
-        updateWorldLighting._zenithColor = io.createColor(0x3a6aa0);
-        updateWorldLighting._horizonColor = io.createColor(0xd8e8f2);
+        updateWorldLighting._nightRim = io.createColor(0x6e98dc);
+        updateWorldLighting._nightGround = io.createColor(0x4b5a78);
+        updateWorldLighting._dayGround = io.createColor(0x6f7f5e);
+        updateWorldLighting._zenithColor = io.createColor(0x4a7bb0);
+        updateWorldLighting._horizonColor = io.createColor(0x98c0e4);
         updateWorldLighting._nightZenith = io.createColor(0x070a1c);
         updateWorldLighting._nightHorizon = io.createColor(0x162040);
-        updateWorldLighting._twilightWarm = io.createColor(0xf0a672);
+        updateWorldLighting._twilightWarm = io.createColor(0xf09c60);
     }
     const phase = (typeof window !== 'undefined' && window.currentSeasonInfo)
         ? window.currentSeasonInfo.phase : 0;
@@ -1979,15 +1981,15 @@ export function updateWorldLighting() {
                 scene.background.lerp(updateWorldLighting._flashColor, flash * 0.75);
             }
 
-            // Compute sky gradient zenith (richer sky) & horizon (airy misty blend matching fog)
+            // Compute sky gradient zenith (richer sky) & horizon (clear sky-blue, no white wash)
             const zenith = updateWorldLighting._zenithColor;
             const horizon = updateWorldLighting._horizonColor;
-            zenith.copy(scene.background).multiplyScalar(0.52);
+            zenith.copy(scene.background).multiplyScalar(0.68);
             zenith.lerp(updateWorldLighting._nightZenith, (1 - dayFactor) * 0.65);
-            horizon.copy(scene.background).lerp(updateWorldLighting._seasonAmb, 0.36 * dayFactor);
+            horizon.copy(scene.background).lerp(updateWorldLighting._seasonAmb, 0.08 * dayFactor);
             horizon.lerp(updateWorldLighting._nightHorizon, (1 - dayFactor) * 0.65);
             if (twilightFactor > 0.01 && !isHeavyRain) {
-                horizon.lerp(updateWorldLighting._twilightWarm, twilightFactor * 0.32);
+                horizon.lerp(updateWorldLighting._twilightWarm, twilightFactor * 0.36);
             }
             if (skyDome?.material?.uniforms) {
                 skyDome.material.uniforms.uTopColor.value.copy(zenith);

@@ -68,14 +68,16 @@ async function init() {
         // Cap HiDPI rendering so Retina screens do not quadruple the pixel workload
         // once the observed population becomes large.
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, _isMobile ? 1.0 : 1.25));
-        // Filmic tone mapping keeps sunlit highlights & glowing accents natural without harsh clipping.
-        renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.06;
+        // Khronos PBR Neutral tone mapping preserves vibrant voxel hues & saturation
+        // without ACES Filmic's white-wash highlight desaturation.
+        renderer.toneMapping = THREE.NeutralToneMapping;
+        renderer.toneMappingExposure = 0.96;
         // Soft directional shadows on desktop; mobile keeps zero-cost rim/hemisphere + feathered contact blobs.
         renderer.shadowMap.enabled = !_isMobile;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-        // Subtle atmospheric horizon fog (color synced in updateWorldLighting; sky dome opts out via fog:false).
-        scene.fog = new THREE.FogExp2(0xc4dcef, 0.0065);
+        // Distant-only horizon fog (0% haze on the active terrarium island at 18–38u;
+        // gentle depth fade on distant 4/16-district edges; sky dome opts out via fog:false).
+        scene.fog = new THREE.Fog(0x8cbbe6, 52, 175);
 
         minimapCanvas.width = 96;
         minimapCanvas.height = 96;
@@ -121,11 +123,11 @@ async function init() {
             return true;
         };
 
-        // Hemisphere fill (sky vs earthy ground bounce) + angled sun key + cool back/rim light.
-        // Keeps top/+X/+Z/-X/-Z voxel planes distinct and separates silhouettes from the backdrop.
-        const ambientLight = new THREE.HemisphereLight(0xdff0ff, 0x9aa896, 0.58);
+        // Warm balanced hemisphere fill + golden sun key + gentle warm rim light.
+        // Preserves lush color saturation and crisp soft shadows without cool-white washout.
+        const ambientLight = new THREE.HemisphereLight(0xfff5e4, 0x6f7f5e, 0.42);
         scene.add(ambientLight);
-        const directionalLight = new THREE.DirectionalLight(0xfff8ee, 0.92);
+        const directionalLight = new THREE.DirectionalLight(0xfff2d8, 0.86);
         directionalLight.position.set(16, 26, 9);
         if (!_isMobile) {
             directionalLight.castShadow = true;
@@ -144,7 +146,7 @@ async function init() {
         }
         scene.add(directionalLight);
         scene.add(directionalLight.target);
-        const rimLight = new THREE.DirectionalLight(0xb8dcff, 0.50);
+        const rimLight = new THREE.DirectionalLight(0xffe4c4, 0.26);
         rimLight.position.set(-15, 11, -17);
         scene.add(rimLight);
 
